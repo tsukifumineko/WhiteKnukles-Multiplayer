@@ -70,7 +70,9 @@ public partial class KnucklePanel {
  status="Every player needs a copy of this save";starting=false;return false;}
  var run=Guid.NewGuid().ToString("N");
  if(!l.SetData("wk_run6",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
- ResetWorld();epoch=run;active=true;Prepare(d);return true;
+ ResetWorld();epoch=run;active=true;Prepare(d);
+ runSeed=d?.state.worldSeed??UnityEngine.Random.Range(1,99999999);
+ UseSeed(runSeed);return true;
  }
  static string offered="";
  static bool Join(int seed){
@@ -130,6 +132,11 @@ public partial class KnucklePanel {
  Hook(typeof(CL_SaveManager),"SaveSessionToFile","Redirect");
  Hook(typeof(CL_SaveManager),"DeleteSessionSave","Protect");
  Hook(AccessTools.TypeByName("SteamManager+SteamLeaderboardApi"),"PlaceScore","Score");
+ Hook(typeof(WorldLoader),"Initialize","ApplyRunSeed");
+ Hook(typeof(CL_GameManager),"GetSeededRandom","SharedRandom");
+ Hook(typeof(M_Level),"Initialize","LevelTrace");
+ Hook(typeof(UT_RandomTransform),"Randomize","RandomStart","RandomEnd");
+ hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"RandomStart"),new HarmonyMethod(typeof(KnucklePanel),"RandomEnd"));
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
  Debug.Log("[KnucklePanel] Coop 6 ready");
@@ -192,9 +199,39 @@ public partial class KnucklePanel {
  gates.Clear();corrections.Clear();phaseData=null;
  request=snapshot=lastHit=ack="";refill=null;
  }
+ static int runSeed;
+ static int WorldKey(Transform t,bool item=false){
+ unchecked{
+ int h=runSeed;
+ for(int i=0;t!=null&&i<64;i++,t=t.parent){
+ foreach(char c in t.name)h=h*31+c;
+ // Stop before the scene root, where local objects change sibling order.
+ bool level=t.TryGetComponent<M_Level>(out var room);
+ Vector3 v=item||level||t.parent==null?t.position:t.localPosition;
+ int precision=item?20:100;
+ h=h*31+Mathf.RoundToInt(v.x*precision);
+ h=h*31+Mathf.RoundToInt(v.y*precision);
+ h=h*31+Mathf.RoundToInt(v.z*precision);
+ if(level)return h*31+room.GetLevelSeed();
+ if(item)return h;
+ }
+ return h;
+ }}
+ static bool SharedRandom(Transform __0,ref PcgRandom __result){
+ if(!active||runSeed==0||__0==null)return true;
+ int hash=WorldKey(__0);
+ __result=new PcgRandom{inc=(ulong)(uint)hash*2+1,state=(ulong)(uint)runSeed};
+ __result.Next();__result.Next();return false;
+ }
+ static void ApplyRunSeed(){
+ if(active&&runSeed!=0)UseSeed(runSeed);
+ }
+ static void LevelTrace(M_Level __instance,int __0){
+ if(active)Debug.Log("[KnucklePanel] World "+runSeed+" level "+__0+" "+__instance.name);
+ }
  static void RandomStart(Component __instance,out UnityEngine.Random.State? __state){
  __state=null;if(!active||WorldLoader.instance==null)return;
- __state=UnityEngine.Random.state;UnityEngine.Random.InitState(Key(__instance.transform)^WorldLoader.instance.seed);
+ __state=UnityEngine.Random.state;UnityEngine.Random.InitState(WorldKey(__instance.transform));
  if(__instance is UT_Spin spin)spins[Key(spin.transform)]=spin;
  }
  static void RandomEnd(UnityEngine.Random.State? __state){if(__state.HasValue)UnityEngine.Random.state=__state.Value;}
@@ -355,15 +392,17 @@ public partial class KnucklePanel {
  if(a==null||a.prefabs==null)return;
  foreach(var obj in a.prefabs)if(obj!=null&&obj.GetComponent<Item_Object>()==null)return;
  }
- supplies[Key(__instance.transform)]=__instance;
+ int k=WorldKey(__instance.transform);
+ supplies[k]=__instance;
+ if(pendingBoxes.Remove(k))ReplayBox(k);
  }
  static bool Supply(UT_SPT_Spawner __instance,string __0){
  if(!active||automatic(__instance)||!string.IsNullOrEmpty(__0))return true;
- var k=Key(__instance.transform);
+ var k=WorldKey(__instance.transform);
  if(!supplies.ContainsKey(k))IndexSupply(__instance);
  if(!supplies.ContainsKey(k))return true;
- if(observer||opened.Contains(k))return false;
  if(replaying)return opened.Add(k);
+ if(observer||opened.Contains(k))return false;
  if(Master){if(!opened.Add(k))return false;BroadcastBox(k);return true;}
  session.SetMemberData("wk_box4",epoch+":"+k);return false;
  }

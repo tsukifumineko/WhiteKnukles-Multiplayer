@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [Report a bug](https://github.com/tsukifumineko/WhiteKnukles-Multiplayer/issues)
 
-**6.0.0 · Standalone Steam co-op for White Knuckle**
+**6.0.1 · Standalone Steam co-op for White Knuckle**
 
 Open **Multiplayer** directly below **Play**. Invite friends, choose a climber and start a campaign together. The menu uses the game's own typefaces. Steam handles the lobby and peer connections. BepInEx is the only mod dependency.
 
@@ -30,7 +30,7 @@ Target game build **27525408** · Steam · Windows x64 or Proton
 2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept BepInExPack. Choose **Start modded**.
 3. For manual installation instead, install **BepInEx 5 x64** and copy only `plugins/KnucklePanel.dll` into `BepInEx/plugins/`. On Proton, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` if needed.
 
-Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.0**. Press **F8** from the main menu as a fallback.
+Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.1**. Press **F8** from the main menu as a fallback.
 
 ## Save and resume
 

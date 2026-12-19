@@ -9,7 +9,7 @@ using Debug=UnityEngine.Debug;
 
 public partial class KnucklePanel {
  const int Channel=27361;
- const string Protocol="WhiteKnukles.6";
+ const string Protocol="WhiteKnukles.6.0.1";
  static Lobby live;
  int attempt;
  bool listening;
@@ -64,7 +64,7 @@ public partial class KnucklePanel {
    if(create){
     if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||
        !(friends?lobby.SetFriendsOnly():lobby.SetPublic())||!lobby.SetJoinable(true))throw new IOException("Failed to configure Steam lobby");
-   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6");
+   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.1");
    live=lobby;next=refresh=syncNext=0;status="";open=InMenu();
    SyncLobby(live);
   }catch(Exception e){
@@ -97,7 +97,7 @@ public partial class KnucklePanel {
  }
  static void ClearWire(){
   foreach(var id in peers.Keys.ToArray())RemovePeer(id);
-  wireEpoch="";token=null;
+  wireEpoch="";token=null;requestedState=false;sentState.Clear();
  }
  void TickNetwork(){
   if(!SteamClient.IsValid)return;
@@ -115,7 +115,7 @@ public partial class KnucklePanel {
    var ids=new HashSet<ulong>(live.Members.Select(f=>f.Id.Value));
    if(!ids.Remove(SteamClient.SteamId.Value)){ExitLobby();return;}
    foreach(var id in allowed.Except(ids).ToArray()){
-    RemovePeer(id);SteamNetworking.CloseP2PSessionWithUser((SteamId)id);
+    sentState.Remove(id);RemovePeer(id);SteamNetworking.CloseP2PSessionWithUser((SteamId)id);
    }
    allowed.Clear();allowed.UnionWith(ids);
   }
@@ -158,10 +158,33 @@ public partial class KnucklePanel {
   using var ms=new MemoryStream();using var w=new BinaryWriter(ms);
   w.Write(token);w.Write((byte)2);w.Write(k);SendAll(ms.ToArray(),P2PSend.Reliable);
  }
+ static bool requestedState;
+ static readonly HashSet<ulong> sentState=new HashSet<ulong>();
+ static readonly HashSet<int> pendingBoxes=new HashSet<int>();
+ static readonly Dictionary<int,Vector3> drops=new Dictionary<int,Vector3>();
+ static void ReplayBox(int k){
+  if(opened.Contains(k))return;
+  if(!supplies.TryGetValue(k,out var box)||box==null){pendingBoxes.Add(k);return;}
+  try{replaying=true;box.Spawn();}finally{replaying=false;}
+ }
+ static void SnapshotTo(ulong id){
+  void Send(byte[] data)=>SteamNetworking.SendP2PPacket((SteamId)id,data,data.Length,Channel,P2PSend.Reliable);
+  foreach(int k in opened)Send(token.Concat(new byte[]{2}).Concat(BitConverter.GetBytes(k)).ToArray());
+  foreach(var pair in ownersByItem)Send(ItemPacket(pair.Key,pair.Value,true,Vector3.zero));
+  foreach(var pair in drops)Send(ItemPacket(pair.Key,leaderId,false,pair.Value));
+ }
  static void Receive(ulong sender,byte[] bytes){
   if(token==null||bytes==null||bytes.Length<17||bytes.Length>90)return;
   for(int i=0;i<16;i++)if(bytes[i]!=token[i])return;
   using var stream=new MemoryStream(bytes,false);using var r=new BinaryReader(stream);stream.Position=17;
+  if(Master&&bytes[16]==4&&bytes.Length==17){
+   if(sentState.Add(sender))SnapshotTo(sender);
+   return;
+  }
+  if(!Master&&!requestedState&&sender==leaderId){
+   var query=token.Concat(new byte[]{4}).ToArray();
+   requestedState=SteamNetworking.SendP2PPacket((SteamId)sender,query,query.Length,Channel,P2PSend.Reliable);
+  }
   if(bytes[16]==3&&bytes.Length==42){
    var key=r.ReadInt32();var who=r.ReadUInt64();bool taken=r.ReadBoolean();var point=ReadVec(r);
    if(!(point.sqrMagnitude<1e14f))return;
@@ -171,9 +194,7 @@ public partial class KnucklePanel {
   }
   if(bytes[16]==2&&sender==leaderId&&bytes.Length==21){
    int k=r.ReadInt32();
-   if(supplies.TryGetValue(k,out var box)&&box!=null&&!opened.Contains(k)){
-    try{replaying=true;box.Spawn();}finally{replaying=false;}
-   }
+   ReplayBox(k);
    return;
   }
   if(bytes[16]!=1||bytes.Length!=62)return;
@@ -194,9 +215,10 @@ public partial class KnucklePanel {
  static readonly HashSet<int> heldHere=new HashSet<int>();
  static void RegisterItem(Item_Object __instance){
   if(!active||__instance==null||itemKeys.ContainsKey(__instance))return;
-  var key=Key(__instance.transform);
+  var key=WorldKey(__instance.transform,true);
   if(items.TryGetValue(key,out var existing)&&existing!=null)return;
   items[key]=__instance;itemKeys[__instance]=key;
+  if(drops.TryGetValue(key,out var point))__instance.transform.position=point;
   if(ownersByItem.ContainsKey(key)&&__instance.gameObject.activeSelf){
    hidden.Add(key);__instance.gameObject.SetActive(false);
   }
@@ -243,17 +265,17 @@ public partial class KnucklePanel {
   SendAll(ItemPacket(key,who,taken,position),P2PSend.Reliable);
  }
  static void ApplyItem(int key,ulong who,bool taken,Vector3 position){
-  if(taken)ownersByItem[key]=who;else ownersByItem.Remove(key);
+  if(taken){ownersByItem[key]=who;drops.Remove(key);}else{ownersByItem.Remove(key);drops[key]=position;}
   if(!items.TryGetValue(key,out var item)||item==null||who==SteamClient.SteamId.Value||heldHere.Contains(key))return;
   if(taken){
    if(item.gameObject.activeSelf){hidden.Add(key);item.gameObject.SetActive(false);}
-  }else if(hidden.Remove(key)){
+  }else{
    item.transform.position=position;
-   item.gameObject.SetActive(true);
+   if(hidden.Remove(key))item.gameObject.SetActive(true);
   }
  }
  static void ResetItems(){
   foreach(var k in hidden)if(items.TryGetValue(k,out var item)&&item!=null)item.gameObject.SetActive(true);
-  hidden.Clear();heldHere.Clear();ownersByItem.Clear();items.Clear();itemKeys.Clear();
+  drops.Clear();pendingBoxes.Clear();hidden.Clear();heldHere.Clear();ownersByItem.Clear();items.Clear();itemKeys.Clear();
  }
 }

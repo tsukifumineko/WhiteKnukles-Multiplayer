@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using BepInEx;
 using UnityEngine;
 
-[BepInPlugin("tsukifumineko.whiteknukles.multiplayer","WhiteKnukles Multiplayer","6.0.0")]
+[BepInPlugin("tsukifumineko.whiteknukles.multiplayer","WhiteKnukles Multiplayer","6.0.1")]
 public sealed class MultiplayerPlugin:BaseUnityPlugin {
  void Awake(){gameObject.AddComponent<KnucklePanel>();}
 }

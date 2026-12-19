@@ -2,7 +2,7 @@
 
 [English](README.md) · **Русский** · [Сообщить об ошибке](https://github.com/tsukifumineko/WhiteKnukles-Multiplayer/issues)
 
-**6.0.0 · Самостоятельный кооператив для White Knuckle через Steam**
+**6.0.1 · Самостоятельный кооператив для White Knuckle через Steam**
 
 Кнопка **Multiplayer** находится под **Play**. Приглашайте друзей, выбирайте модель и запускайте кампанию вместе. В меню используются шрифты игры. Лобби и соединения между игроками работают через Steam. Из модов нужен только загрузчик BepInEx.
 
@@ -30,7 +30,7 @@
 2. Нажмите [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/), подтвердите установку BepInExPack и выберите **Start modded**.
 3. Если устанавливаете вручную, поставьте **BepInEx 5 x64** и скопируйте только `plugins/KnucklePanel.dll` в `BepInEx/plugins/`. При необходимости добавьте в параметры запуска Proton `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
 
-Не включайте одновременно с версией 6 Simple Multi Player, Multi-Knuckles или старый KnucklePreloader. Если кнопка отсутствует, найдите **WhiteKnukles Multiplayer 6.0.0** в `BepInEx/LogOutput.log`. В главном меню также работает **F8**.
+Не включайте одновременно с версией 6 Simple Multi Player, Multi-Knuckles или старый KnucklePreloader. Если кнопка отсутствует, найдите **WhiteKnukles Multiplayer 6.0.1** в `BepInEx/LogOutput.log`. В главном меню также работает **F8**.
 
 ## Сохранение и продолжение
 

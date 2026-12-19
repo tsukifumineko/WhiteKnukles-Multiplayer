@@ -11,7 +11,7 @@ using System.Reflection;
 public partial class KnucklePanel:MonoBehaviour{
  bool owner,starting;
  public static bool IsLocalNumber(ulong id){return id>76500000000000000UL&&id<=76500000000000000UL+int.MaxValue;}
- const string SyncKey="wk_campaign_v6";
+ const string SyncKey="wk_campaign_v601";
  static float syncNext,seenAt,loadingUntil;
  static string seen="",published="",syncText="";
  static ulong tracked;
@@ -32,7 +32,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(mode==null)return false;
  if(!Join(seed.Value))return false;
  soloConfirmed=soloOffer=false;Time.timeScale=1;
- UseSeed(seed.Value);
+ runSeed=seed.Value;UseSeed(runSeed);
  SettingsManager.settings.g_iron=iron;SettingsManager.settings.g_hard=hard;
  CL_GameManager.gamemode=mode;
  Debug.Log("[KnucklePanel] Guest loading campaign, seed="+seed.Value);
@@ -58,9 +58,9 @@ public partial class KnucklePanel:MonoBehaviour{
  return false;
  }
  var cfg=SettingsManager.settings;
- string v=leader+":"+roomId+":"+WorldLoader.instance.seed+":"+(cfg.g_iron?"1":"0")+":"+(cfg.g_hard?"1":"0");
+ string v=leader+":"+roomId+":"+runSeed+":"+(cfg.g_iron?"1":"0")+":"+(cfg.g_hard?"1":"0");
  if(v!=published&&lobby.SetData(SyncKey,v)){
- published=v;Debug.Log("[KnucklePanel] Campaign ready in Steam, seed="+WorldLoader.instance.seed);
+ published=v;Debug.Log("[KnucklePanel] Campaign ready in Steam, seed="+runSeed);
  }
  return false;
  }
@@ -71,7 +71,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(!ReadRun(data,leader,roomId,out var seed,out var iron,out var hard)){seen=syncText="";return false;}
  if(seen!=data){seen=data;seenAt=now;syncText="Syncing world…";return false;}
  if(now-seenAt<3)return false;
- if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6";return false;}
+ if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6.0.1";return false;}
  syncText="Loading campaign…";
  if(LoadCampaign("GM_Campaign",seed,iron,hard))return true;
  syncText="Campaign not found. Check your game version.";
