@@ -1,0 +1,503 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using Steamworks;
+using Lobby=Steamworks.Data.Lobby;
+using Object=UnityEngine.Object;
+using Path=System.IO.Path;
+
+public partial class KnucklePanel{
+ public static void Dress(GameObject root,ulong id,string nick,Component body,Component left,Component right,Component tag){
+  try{
+   if(root==null||root.GetComponent<ClimberView>()!=null)return;
+   root.AddComponent<ClimberView>().Init(id,nick,body,left,right,tag);
+  }catch(Exception e){Debug.LogException(e);}
+ }
+ bool wardrobe;string source="";int modelPage;
+ GameObject dummy; Camera booth; RenderTexture portrait;
+ void DropPreview(){
+  if(booth!=null){booth.targetTexture=null;Destroy(booth.gameObject);}
+  if(dummy!=null)Destroy(dummy);
+  if(portrait!=null){portrait.Release();Destroy(portrait);}
+  booth=null;dummy=null;portrait=null;
+ }
+ void Preview(){
+  DropPreview();
+  try{
+   dummy=new GameObject("ClimberPreview");dummy.layer=30;dummy.transform.position=new Vector3(7000,-7000,7000);
+   var actor=dummy.AddComponent<ClimberView>();actor.Init(0,"",dummy.transform,null,null,null);
+   booth=new GameObject("WardrobeCamera").AddComponent<Camera>();booth.enabled=false;
+   booth.transform.position=dummy.transform.position+new Vector3(.35f,.04f,4f);booth.transform.LookAt(dummy.transform);
+   booth.clearFlags=CameraClearFlags.SolidColor;booth.backgroundColor=Hex(black);booth.cullingMask=1<<30;
+   booth.orthographic=true;booth.orthographicSize=1.05f;booth.nearClipPlane=.1f;booth.farClipPlane=7;
+   portrait=new RenderTexture(396,436,24);booth.targetTexture=portrait;
+  }catch(Exception e){Debug.LogException(e);DropPreview();}
+ }
+ float redraw;
+ void LateUpdate(){
+  if(booth==null||dummy==null||!wardrobe||Time.unscaledTime<redraw)return;
+  redraw=Time.unscaledTime+.05f;
+  dummy.transform.rotation=Quaternion.Euler(0,Mathf.Sin(Time.unscaledTime*.65f)*38,0);
+  booth.Render();
+ }
+ void Closet(){
+  Text(28,101,374,28,"MODEL   /   "+Looks.Label(Looks.choice),16,paper,true);
+  Fill(414,103,198,208,black);
+  if(portrait!=null)GUI.DrawTexture(new Rect(414,103,198,208),portrait,ScaleMode.ScaleToFit);
+  int max=Math.Max(0,(Looks.files.Count-1)/4);
+  modelPage=Mathf.Clamp(modelPage,0,max);
+  for(int j=0;j<4;j++){
+   int i=modelPage*4+j;if(i>=Looks.files.Count)break;
+   var k=Looks.files.Keys.ElementAt(i);int y=139+42*j;
+   if(Btn(28,y,374,37,Looks.Label(k))){
+    try{Looks.Select(k);Preview();status="Selected   /   "+Looks.Label(k);}
+    catch(Exception e){status="Could not select model";Debug.LogWarning(e.Message);}
+   }
+   if(k==Looks.choice)Fill(28,y,5,37,hot);
+  }
+  if(Btn(28,320,45,33,"‹",0,modelPage>0))modelPage--;
+  Text(78,320,90,33,(modelPage+1)+" / "+(max+1),15,dim,true,1);
+  if(Btn(172,320,45,33,"›",0,modelPage<max))modelPage++;
+  if(Btn(414,320,198,33,Looks.show?"Names on":"Names off")){Looks.show=!Looks.show;PlayerPrefs.SetInt("wk.showNames",Looks.show?1:0);PlayerPrefs.Save();}
+  if(Btn(230,320,172,33,"Refresh")){Looks.Scan();status="BepInEx/plugins/Models";}
+  Text(28,359,584,32,"Local path to an .obj file",16,dim);
+  Fill(28,392,584,42,black);GUI.SetNextControlName("path");
+  source=GUI.TextField(new Rect(28,392,584,42),source,1024,edit);
+  if(Btn(28,445,185,43,"Paste path"))source=GUIUtility.systemCopyBuffer??"";
+  if(Btn(225,445,387,43,"IMPORT OBJ",1)){
+   try{Looks.Import(source);Preview();modelPage=(Looks.files.Count-1)/4;status="Model added. Share the same OBJ with your friends.";source="";}
+   catch(Exception e){status=e is FormatException?"Invalid OBJ. Include vertices and faces.":"Check the file path and size (4 MB max).";Debug.LogWarning(e.Message);}
+  }
+ }
+}
+static class Looks{
+ public static bool show=PlayerPrefs.GetInt("wk.showNames",1)!=0;
+ public static string choice="rust";public static readonly Dictionary<string,string> files=new Dictionary<string,string>();
+ static string Root=>Path.Combine(Path.GetDirectoryName(typeof(Looks).Assembly.Location),"Models");
+ static string pref=>Path.Combine(Root,"selected.txt");
+ static string sent;static ulong last;
+ public static Lobby current;
+ public static string Label(string k)=>k=="rust"?"Rescuer   /   Orange":k=="ice"?"Explorer   /   Blue":k=="hazard"?"Miner   /   Yellow":k=="slug"?"Slugcat":files.ContainsKey(k)?Path.GetFileNameWithoutExtension(files[k]):"Rescuer";
+ public static void Scan(){
+  files.Clear();foreach(var k in new[]{"rust","ice","hazard"})files[k]="";
+  try{
+   if(File.Exists(Bundle))files["slug"]=Bundle;
+   if(Directory.Exists(Root))foreach(var path in Directory.EnumerateFiles(Root).Where(p=>p.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)).OrderBy(x=>x).Take(100)){
+    if(new FileInfo(path).Length<=4194304)files[Key(path)]=path;
+   }
+   if(File.Exists(pref)){var s=File.ReadAllText(pref).Trim();if(files.ContainsKey(s))choice=s;}
+  }catch(Exception e){Debug.LogWarning(e.Message);}
+  if(!files.ContainsKey(choice))choice="rust";
+ }
+ public static string Bundle=>Path.Combine(Path.GetDirectoryName(Root),"WKMPMod_Skins","sliznekoshka","model.bundle");
+ static string Key(string p){
+  uint hash=2166136261;foreach(byte v in File.ReadAllBytes(p))hash=unchecked((hash^v)*16777619);
+  return "obj"+hash.ToString("x8");
+ }
+ public static void Select(string key){
+  if(key.StartsWith("obj"))Object.Destroy(Shape.Obj(files[key]));
+  Directory.CreateDirectory(Root);File.WriteAllText(pref,key);choice=key;sent=null;
+ }
+ public static void Import(string path){
+  path=path.Trim().Trim('"','\'');
+  if(path.StartsWith("file://"))path=Uri.UnescapeDataString(path.Substring(7));
+  if(path.StartsWith("/")&&Path.DirectorySeparatorChar=='\\')path="Z:"+path;
+  if(!path.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>4194304)throw new IOException();
+  Object.Destroy(Shape.Obj(path));
+  Directory.CreateDirectory(Root);var k=Key(path);
+  if(!files.ContainsKey(k)){
+   if(files.Count>=104)throw new IOException();
+   string dest=Path.Combine(Root,Path.GetFileName(path));
+   if(File.Exists(dest))dest=Path.Combine(Root,k+".obj");
+   File.Copy(path,dest,false);files[k]=dest;
+  }
+  Select(k);
+ }
+ const BindingFlags all=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
+ public static object Field(object obj,string field)=>obj?.GetType().GetField(field,all)?.GetValue(obj);
+ public static string Hand(int side){
+  try{
+   var hand=CL_CosmeticManager.GetCosmeticInHand(side);
+   if(hand==null)return "default";
+   var data=Field(hand,"cosmeticData");var id=Field(data,"id") as string;
+   int index=(int)(Field(hand,"currentPaletteId")??0);
+   return (id??"default").Replace("|","")+"~"+index;
+  }catch{return "default";}
+ }
+ public static void Sync(Lobby lobby){
+  try{
+   if(files.Count==0)Scan();
+   current=lobby;
+   if(last!=lobby.Id.Value){sent=null;last=lobby.Id.Value;}
+   var value=choice+"|"+Hand(0)+"|"+Hand(1);
+   if(value!=sent){lobby.SetMemberData("wk_look3",value);sent=value;Debug.Log("[Climber] Selected "+value);}
+  }catch(Exception e){Debug.LogWarning(e.Message);}
+ }
+ public static string Read(ulong id){
+  if(current.Id.Value==0||!SteamClient.IsValid)return "";
+  return current.GetMemberData(new Friend((SteamId)id),"wk_look3")??"";
+ }
+}
+
+class Shape{
+ readonly List<Vector3> v=new List<Vector3>();
+ readonly List<Color32> c=new List<Color32>();
+ readonly List<int> t=new List<int>();
+ static Color Ink(int n)=>new Color32((byte)(n>>16),(byte)(n>>8),(byte)n,255);
+ void Face(Vector3 a,Vector3 b,Vector3 d,Color col,Color colB,Color colD){
+  int i=v.Count;if(i>=63000)throw new FormatException();
+  var normal=Vector3.Cross(b-a,d-a).normalized;
+  float k=.76f+.21f*normal.y-.11f*normal.x+.08f*normal.z;
+  v.Add(a);v.Add(b);v.Add(d);
+  foreach(var x in new[]{col,colB,colD})c.Add(new Color(x.r*k,x.g*k,x.b*k,1));
+  t.Add(i);t.Add(i+1);t.Add(i+2);
+ }
+ void Tri(Vector3 a,Vector3 b,Vector3 d,int n){var ink=Ink(n);Face(a,b,d,ink,ink,ink);}
+ public void Block(float x,float y,float z,float w,float h,float depth,int n,float taper=1,float angle=0,int sides=4){
+  var center=new Vector3(x,y,z);var q=Quaternion.Euler(0,0,angle);
+  var top=center+q*Vector3.up*h*.5f;var bottom=2*center-top;
+  Vector3 Rim(int i){float a=(i+.5f)*2*Mathf.PI/sides;return q*new Vector3(Mathf.Cos(a)*w,0,Mathf.Sin(a)*depth)*(.5f/Mathf.Cos(Mathf.PI/sides));}
+  for(int i=0;i<sides;i++){
+   var a=Rim(i);var b=Rim(i+1);var A=top+a*taper;var B=top+b*taper;
+   Tri(bottom+a,A,B,n);Tri(bottom+a,B,bottom+b,n);
+   Tri(top,B,A,n);Tri(bottom,bottom+a,bottom+b,n);
+  }
+ }
+ public Mesh Finish(){
+  if(v.Count<3)throw new FormatException();
+  var mesh=new Mesh();mesh.SetVertices(v);mesh.SetColors(c);mesh.SetTriangles(t,0);mesh.RecalculateNormals();mesh.RecalculateBounds();return mesh;
+ }
+ public static Mesh Obj(string file){
+  if(new FileInfo(file).Length>4194304)throw new FormatException();
+  var shape=new Shape();var vs=new List<Vector3>();var cs=new List<Color>();
+  float Num(string s){float x=float.Parse(s,CultureInfo.InvariantCulture);if(float.IsNaN(x)||Math.Abs(x)>100000)throw new FormatException();return x;}
+  foreach(string line in File.ReadLines(file)){
+   if(line.Length>16384)throw new FormatException();
+   var f=line.Split('#')[0].Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+   if(f.Length<4)continue;
+   if(f[0]=="v"){
+    if(vs.Count>=65000)throw new FormatException();
+    vs.Add(new Vector3(Num(f[1]),Num(f[2]),Num(f[3])));
+    var col=Ink(0xDBAD80);if(f.Length>=7){col=new Color(Num(f[4]),Num(f[5]),Num(f[6]));if(col.maxColorComponent>1)col/=255f;}cs.Add(col);
+   }else if(f[0]=="f"){
+    int Index(int j){int i=int.Parse(f[j].Split('/')[0]);i=i<0?vs.Count+i:i-1;if(i<0||i>=vs.Count)throw new FormatException();return i;}
+    int a=Index(1);for(int j=2;j<f.Length-1;j++){int b=Index(j),d=Index(j+1);shape.Face(vs[a],vs[b],vs[d],cs[a],cs[b],cs[d]);}
+   }
+  }
+  if(shape.v.Count==0)throw new FormatException();
+  Bounds bounds=new Bounds(shape.v[0],Vector3.zero);foreach(var pos in shape.v)bounds.Encapsulate(pos);
+  if(bounds.size.y<.0001f)throw new FormatException();
+  float scale=Mathf.Min(1.8f/bounds.size.y,2f/Mathf.Max(bounds.size.x,bounds.size.z,.001f));
+  for(int i=0;i<shape.v.Count;i++)shape.v[i]=(shape.v[i]-bounds.center)*scale;
+  return shape.Finish();
+ }
+ public static int Suit(string k)=>k=="ice"?0x458AA5:k=="hazard"?0xF5C13D:0xED572B;
+ public static Mesh Body(string k){
+  var s=new Shape();int coat=Suit(k),dark=0x232531,boot=0x161924,trim=0xFFEAC1;
+  s.Block(0,.15f,0,.42f,.54f,.34f,coat,1.27f,0,8);
+  s.Block(0,-.17f,0,.44f,.21f,.31f,dark,1,0,8);
+  s.Block(0,-.076f,0,.48f,.093f,.37f,boot);
+  s.Block(0,-.07f,.2f,.115f,.07f,.035f,0xADB1AE);
+  s.Block(0,.16f,-.22f,.415f,.51f,.21f,0x383C44,1,0,8);
+  s.Block(0,.22f,-.33f,.34f,.23f,.06f,coat);
+  s.Block(0,.22f,-.366f,.3f,.046f,.02f,trim);
+  s.Block(0,.46f,0,.33f,.115f,.32f,dark,1,0,8);
+  s.Block(0,.646f,.015f,.415f,.36f,.425f,0x353942,1,0,8);
+  s.Block(0,.667f,.212f,.383f,.156f,.094f,boot,1,0,8);
+  s.Block(0,.666f,.26f,.321f,.103f,.03f,0x4793A8);
+  s.Block(0,.697f,.28f,.267f,.017f,.008f,0xC2F6F2);
+  s.Block(0,.537f,.226f,.134f,.112f,.084f,0x141820,1,0,8);
+  s.Block(0,.809f,0,.486f,.162f,.48f,coat,.78f,0,8);
+  s.Block(0,.752f,.045f,.51f,.048f,.55f,coat,1,0,8);
+  s.Block(0,.827f,.239f,.162f,.108f,.08f,dark);
+  s.Block(0,.829f,.284f,.105f,.068f,.02f,0xFFFFC7);
+  for(int i=-1;i<=1;i+=2){
+   s.Block(i*.137f,.173f,.18f,.067f,.51f,.05f,boot,1,-i*7);
+   s.Block(i*.145f,.251f,.214f,.075f,.061f,.026f,trim);
+   s.Block(i*.123f,.54f,.204f,.072f,.095f,.08f,0x71777C);
+   s.Block(i*.249f,.367f,0,.132f,.16f,.29f,coat,1,0,8);
+   s.Block(i*.224f,.652f,.008f,.063f,.15f,.145f,dark);
+  }return s.Finish();
+ }
+ public static Mesh Leg(){
+  var s=new Shape();s.Block(0,-.19f,0,.172f,.37f,.225f,0x464956,1.1f,0,8);
+  s.Block(0,-.36f,.07f,.165f,.14f,.157f,0x242631);
+  s.Block(0,-.47f,0,.145f,.29f,.19f,0x363A46,1.15f,0,8);
+  s.Block(0,-.542f,0,.162f,.043f,.2f,0xFFD990);
+  s.Block(0,-.633f,.048f,.184f,.148f,.312f,0x1C1B22,1,0,8);return s.Finish();
+ }
+ public static Mesh Sleeve(int coat){
+  var s=new Shape();s.Block(0,0,0,.13f,.98f,.128f,coat,1,0,8);s.Block(0,-.21f,0,.138f,.105f,.14f,0xF3E4BE,1,0,8);s.Block(0,-.44f,0,.14f,.12f,.14f,0x252731,1,0,8);return s.Finish();
+ }
+ public static Mesh Glove(int side){
+  var s=new Shape();s.Block(0,0,0,.153f,.16f,.125f,0xBA7652,1,0,8);
+  for(int i=0;i<4;i++)s.Block(-.059f+i*.039f,.097f,.018f,.036f,.105f,.092f,0xE2A076,1);
+  s.Block(-side*.076f,.026f,.034f,.064f,.117f,.084f,0xE2A076,1,side*27);return s.Finish();
+ }
+}
+class ClimberView:MonoBehaviour{
+ public ulong Peer=>peer; public Transform Body=>body;
+ ulong peer;string nickname,appearance;
+ Transform body;Transform[] anchors=new Transform[2],legs=new Transform[2],arms=new Transform[4],hands=new Transform[2];
+ GameObject rig; Renderer[] original;Vector3 previous;float sample,phase,motion;float height=1.8f;
+ readonly List<Mesh> owned=new List<Mesh>();
+ Material ink;
+ static GameObject slug;
+ GUIStyle label;
+ public void Init(ulong id,string nick,Component b,Component left,Component right,Component nametag){
+  peer=id;nickname=nick??"";
+  body=b!=null?b.transform:transform;
+  anchors[0]=left!=null?left.transform:null;anchors[1]=right!=null?right.transform:null;
+  original=GetComponentsInChildren<Renderer>(true);
+  var cap=original.FirstOrDefault(r=>r.name=="Body"||r.transform==body);
+  if(cap!=null&&cap.bounds.size.y>.8f&&cap.bounds.size.y<3f)height=cap.bounds.size.y;
+  previous=body.position;
+  Debug.Log("[Climber] Attached to "+gameObject.name);
+ }
+ static Material MakeInk(){
+  var shader=Shader.Find("Hidden/Internal-Colored")??Shader.Find("Sprites/Default")??Shader.Find("UI/Default");
+  if(shader==null)throw new InvalidOperationException("No vertex colour shader");
+  var m=new Material(shader);
+  m.SetInt("_Cull",0);m.SetInt("_ZWrite",1);m.SetInt("_ZTest",4);m.SetInt("_SrcBlend",1);m.SetInt("_DstBlend",0);
+  if(m.HasProperty("_Color"))m.color=Color.white;
+  m.renderQueue=2001;return m;
+ }
+ Transform Part(string name,Mesh mesh){
+  owned.Add(mesh);
+  var obj=new GameObject(name);obj.layer=body.gameObject.layer;
+  obj.transform.SetParent(rig.transform,false);
+  obj.AddComponent<MeshFilter>().sharedMesh=mesh;
+  obj.AddComponent<MeshRenderer>().sharedMaterial=ink;
+  return obj.transform;
+ }
+ static string FolderFor(string path,string key){
+  if(!Directory.Exists(path))return null;
+  foreach(var d in Directory.EnumerateDirectories(path)){
+   if(Path.GetFileName(d).Equals(key,StringComparison.OrdinalIgnoreCase))return d;
+   var info=Path.Combine(d,"cosmetic-handitem-settings.json");
+   if(!File.Exists(info))continue;
+   foreach(var line in File.ReadLines(info).Take(20)){
+    var fields=line.Split('"');
+    if(fields.Length<4||fields[1]!="id")continue;
+    if(string.Equals(fields[3],key,StringComparison.OrdinalIgnoreCase))return d;
+    break;
+   }
+  }
+  return null;
+ }
+ static string PaletteFile(string folder,string key){
+  if(!Directory.Exists(folder))return null;
+  return Directory.GetFiles(folder,"*.png").FirstOrDefault(p=>Path.GetFileNameWithoutExtension(p).Equals(key,StringComparison.OrdinalIgnoreCase));
+ }
+ static Texture2D ReadPng(string path){
+  if(path==null||!File.Exists(path)||new FileInfo(path).Length>2097152)return null;
+  var t=new Texture2D(2,2,TextureFormat.RGBA32,false,true);
+  if(!ImageConversion.LoadImage(t,File.ReadAllBytes(path))){Destroy(t);return null;}return t;
+ }
+ static Mesh SpriteHand(string value,int sign){
+  string[] parts=value.Split('~');string key=parts[0];if(key=="default"||key.Length==0)return null;
+  var folder=FolderFor(Path.Combine(Application.dataPath,"Mods","Cosmetics","Hands"),key);
+  if(folder==null)return null;
+  string sprites=Path.Combine(folder,"Sprites");
+  string path=PaletteFile(sprites,"HND_B1A1")??PaletteFile(sprites,"HND_B1A1_01")??PaletteFile(sprites,"HND_B2D1");
+  if(path==null&&Directory.Exists(sprites))path=Directory.GetFiles(sprites,"HND_*.png").FirstOrDefault();
+  var tex=ReadPng(path);if(tex==null)return null;
+  Texture2D pal=null;
+  try{
+   string palette="";
+   var dict=typeof(CL_CosmeticManager).GetField("cosmeticHandDict",BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)?.GetValue(null) as System.Collections.IDictionary;
+   var cosmetic=dict!=null&&dict.Contains(key)?dict[key]:null;
+   var palettes=Looks.Field(Looks.Field(cosmetic,"cosmeticData"),"palettes") as System.Collections.IList;
+   if(palettes!=null&&palettes.Count>0){
+    int idx=0;if(parts.Length>1)int.TryParse(parts[1],out idx);
+    palette=Looks.Field(palettes[Mathf.Clamp(idx,0,palettes.Count-1)],"id") as string;
+   }
+   string pf=Path.Combine(folder,"Palettes");
+   pal=ReadPng(PaletteFile(pf,palette)??PaletteFile(sprites,"pallete")??PaletteFile(sprites,"palette")??(Directory.Exists(pf)?Directory.GetFiles(pf,"*.png").OrderBy(p=>p).FirstOrDefault():null));
+   var colors=pal!=null?pal.GetPixels32():null;var image=tex.GetPixels32();
+   int w=tex.width,h=tex.height,step=Math.Max(1,(Math.Max(w,h)+127)/128);
+   var vs=new List<Vector3>();var cs=new List<Color32>();var ts=new List<int>();
+   for(int y=0;y<h;y+=step)for(int x=0;x<w;x+=step){
+    Color32 c=image[y*w+x];if(c.a<100)continue;
+    if(c.g==0&&c.b==0){
+     if(colors!=null&&c.r<colors.Length){c=colors[c.r];if(c.a<100)continue;}
+     else c=new Color32(c.r,(byte)(c.r*.8f),(byte)(c.r*.65f),255);
+    }
+    int i=vs.Count;float a=sign*x,b=sign*(x+step);
+    vs.Add(new Vector3(a,y));vs.Add(new Vector3(b,y));vs.Add(new Vector3(b,y+step));vs.Add(new Vector3(a,y+step));
+    for(int q=0;q<4;q++)cs.Add(c);
+    ts.Add(i);ts.Add(i+1);ts.Add(i+2);ts.Add(i);ts.Add(i+2);ts.Add(i+3);
+   }
+   if(vs.Count==0)return null;
+   Bounds bounds=new Bounds(vs[0],Vector3.zero);foreach(var v in vs)bounds.Encapsulate(v);
+   for(int i=0;i<vs.Count;i++)vs[i]=(vs[i]-bounds.center)*(.34f/Mathf.Max(bounds.size.x,bounds.size.y));
+   Debug.Log("[Climber] Using hand "+key+" / "+palette+" vertices="+vs.Count);var mesh=new Mesh();if(vs.Count>=65535)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;mesh.SetVertices(vs);mesh.SetColors(cs);mesh.SetTriangles(ts,0);mesh.RecalculateBounds();return mesh;
+  }finally{Destroy(tex);if(pal!=null)Destroy(pal);}
+ }
+ static GameObject Slug(){
+  if(slug!=null)return slug;
+  var ab=AssetBundle.LoadFromFile(Looks.Bundle);if(ab==null)return null;
+  try{
+   var asset=ab.LoadAllAssets<GameObject>().FirstOrDefault();
+   if(asset!=null){var node=asset.GetComponentsInChildren<Transform>(true).FirstOrDefault(x=>x.name=="MK_Body");if(node!=null)slug=node.gameObject;}
+   return slug;
+  }finally{ab.Unload(false);}
+ }
+ Transform[] upper=new Transform[2],lower=new Transform[2],wrist=new Transform[2];
+ Vector3[] baseArm=new Vector3[2],baseWrist=new Vector3[2];
+ void BindArms(GameObject obj){
+  var bones=obj.GetComponentsInChildren<Transform>(true);
+  for(int i=0;i<2;i++){
+   string side=i==0?".L":".R";
+   upper[i]=bones.FirstOrDefault(b=>b.name=="UpperArm"+side);
+   lower[i]=bones.FirstOrDefault(b=>b.name=="LowerArm"+side);
+   wrist[i]=bones.FirstOrDefault(b=>b.name=="Hand"+side);
+   if(upper[i]!=null&&lower[i]!=null&&wrist[i]!=null){
+    baseArm[i]=lower[i].localPosition;baseWrist[i]=wrist[i].localPosition;
+   }
+  }
+ }
+ void Bend(int i,Vector3 target){
+  var u=upper[i];var l=lower[i];var w=wrist[i];
+  if(u==null||l==null||w==null)return;
+  l.localPosition=baseArm[i];w.localPosition=baseWrist[i];
+  Vector3 dir=target-u.position;float length=dir.magnitude;
+  if(length<.001f)return;
+  float a=Vector3.Distance(u.position,l.position),b=Vector3.Distance(l.position,w.position);
+  if(a<.001f||b<.001f)return;
+  float stretch=Mathf.Clamp(length/(a+b),1,1.65f);
+  l.localPosition*=stretch;w.localPosition*=stretch;a*=stretch;b*=stretch;
+  float d=Mathf.Clamp(length,Mathf.Abs(a-b)+.0001f,a+b-.0001f);
+  float x=(a*a-b*b+d*d)/(2*d);dir/=length;
+  var pole=Vector3.ProjectOnPlane(rig.transform.right*(i==0?-1:1)*.52f-rig.transform.forward*.6f-Vector3.up,dir).normalized;
+  Vector3 joint=u.position+dir*x+pole*Mathf.Sqrt(Mathf.Max(0,a*a-x*x));
+  u.rotation=Quaternion.FromToRotation(l.position-u.position,joint-u.position)*u.rotation;
+  l.rotation=Quaternion.FromToRotation(w.position-l.position,target-l.position)*l.rotation;
+ }
+ readonly List<Material> mats=new List<Material>();
+ void Lit(Renderer item){
+  item.gameObject.layer=body.gameObject.layer;
+  var materials=item.sharedMaterials;
+  for(int j=0;j<materials.Length;j++){
+   var old=materials[j];if(old==null)continue;
+   var tex=old.HasProperty("_BaseMap")?old.GetTexture("_BaseMap"):old.HasProperty("_MainTex")?old.GetTexture("_MainTex"):null;
+   var sh=Shader.Find("Unlit/Texture")??Shader.Find("Sprites/Default")??Shader.Find("UI/Default");
+   if(tex!=null&&sh!=null){
+    var mat=new Material(sh);mat.mainTexture=tex;
+    if(mat.HasProperty("_Color"))mat.color=Color.white;
+    mats.Add(mat);materials[j]=mat;continue;
+   }
+   var fallback=Shader.Find("Unlit/Color")??Shader.Find("Sprites/Default")??Shader.Find("UI/Default");
+   if(fallback==null)continue;
+   var flat=new Material(fallback);mats.Add(flat);
+   var key=old.name.ToLowerInvariant();
+   bool detail=key.Contains("eye")||key.Contains("black")||key.Contains("pupil")||key.Contains("face");
+   Color tint=old.HasProperty("_BaseColor")?old.GetColor("_BaseColor"):old.HasProperty("_Color")?old.color:Color.white;
+   if(tint.maxColorComponent<.12f||Mathf.Min(tint.r,tint.g,tint.b)>.94f)tint=detail?new Color(.12f,.09f,.17f):new Color(.9f,.75f,.63f);
+   tint.a=1f;if(flat.HasProperty("_Color"))flat.color=tint;materials[j]=flat;
+  }
+  item.sharedMaterials=materials;
+ }
+ void Clear(){
+  foreach(var m in mats)Destroy(m);mats.Clear();Array.Clear(upper,0,2);
+  if(rig!=null){rig.SetActive(false);Destroy(rig);}
+  foreach(var mesh in owned)Destroy(mesh);owned.Clear();
+  Array.Clear(legs,0,2);Array.Clear(arms,0,4);Array.Clear(hands,0,2);
+ }
+ void OnDestroy(){Clear();if(ink!=null)Destroy(ink);}
+ void Rebuild(string raw){
+  Clear();if(ink==null)ink=MakeInk();
+  rig=new GameObject("WK_Climber");rig.transform.SetParent(transform,false);
+  var parts=raw.Split('|');var model=parts[0];
+  if(!Looks.files.ContainsKey(model))model="rust";
+  bool custom=false;
+  try{
+   if(model.StartsWith("obj")){Part("Body mesh",Shape.Obj(Looks.files[model]));custom=true;}
+   if(model=="slug"&&Slug()!=null){
+    var obj=Instantiate(slug,rig.transform,false);obj.SetActive(true);
+    obj.transform.localPosition=Vector3.zero;
+    BindArms(obj);
+    foreach(var item in obj.GetComponentsInChildren<Renderer>(true))Lit(item);
+    var renderers=obj.GetComponentsInChildren<Renderer>(true);
+    custom=renderers.Length>0;
+    if(custom){
+     var bounds=renderers[0].bounds;foreach(var r in renderers)bounds.Encapsulate(r.bounds);
+     if(bounds.size.y>0.001f){
+      float ratio=1.73f/bounds.size.y;
+      var center=obj.transform.InverseTransformPoint(bounds.center);
+      obj.transform.localScale*=ratio;
+      obj.transform.localPosition-=rig.transform.InverseTransformPoint(obj.transform.TransformPoint(center));
+     }
+    }
+   }
+  }catch(Exception e){Debug.LogWarning("[Climber] Model: "+e.Message);}
+  if(!custom)Part("Climber",Shape.Body(model));
+  for(int i=0;i<2;i++){
+   int sign=i*2-1;
+   if(!custom){
+    legs[i]=Part("Boot",Shape.Leg());legs[i].localPosition=new Vector3(sign*.124f,-.176f,0);
+    arms[i*2]=Part("Upper arm",Shape.Sleeve(Shape.Suit(model)));arms[i*2+1]=Part("Forearm",Shape.Sleeve(0x505664));
+   }
+   Mesh glove=null;
+   try{if(parts.Length==3)glove=SpriteHand(parts[1+i],sign);}catch(Exception e){Debug.LogWarning("[Climber] Hand: "+e.Message);}
+   hands[i]=Part("Hand",glove??Shape.Glove(sign));
+  }
+  foreach(var r in original)if(r!=null)r.enabled=false;
+  Debug.Log("[Climber] Rendered "+model+"; hands "+(parts.Length==3?parts[1]+", "+parts[2]:"default"));
+ }
+ static void Link(Transform link,Vector3 start,Vector3 end){
+  if(link==null)return;
+  link.localPosition=(start+end)*.5f;
+  link.localRotation=Quaternion.FromToRotation(Vector3.up,start-end);
+  link.localScale=new Vector3(1,(end-start).magnitude+.045f,1);
+ }
+ void LateUpdate(){
+  if(body==null)return;
+  if(Time.unscaledTime>=sample){
+   sample=Time.unscaledTime+.8f;
+   try{
+    string raw=peer==0?Looks.choice+"|"+Looks.Hand(0)+"|"+Looks.Hand(1):Looks.Read(peer);
+    if(appearance!=raw){Rebuild(raw);appearance=raw;}
+    if(peer!=0&&SteamClient.IsValid){string n=new Friend((SteamId)peer).Name;if(!string.IsNullOrWhiteSpace(n))nickname=n;}
+   }catch(Exception e){Debug.LogWarning("[Climber] "+e.Message);sample+=4;}
+  }
+  if(rig==null)return;
+  foreach(var r in original)if(r!=null&&r.enabled)r.enabled=false;
+  var root=rig.transform;
+  root.position=body.position;
+  root.rotation=Quaternion.Euler(0,body.eulerAngles.y,0);
+  float unit=height/1.8f;var scale=transform.lossyScale;
+  root.localScale=new Vector3(unit/Mathf.Max(.01f,Mathf.Abs(scale.x)),unit/Mathf.Max(.01f,Mathf.Abs(scale.y)),unit/Mathf.Max(.01f,Mathf.Abs(scale.z)));
+  var delta=body.position-previous;previous=body.position;
+  motion=Mathf.Lerp(motion,Mathf.Clamp01(delta.magnitude/Mathf.Max(.001f,Time.deltaTime)/2),Time.deltaTime*12);
+  phase+=Mathf.Min(.4f,delta.magnitude*5);
+  var cam=Camera.main;
+  for(int i=0;i<2;i++){
+   int sign=i*2-1;Vector3 shoulder=new Vector3(sign*.267f,.35f,0);
+   if(legs[i]!=null)legs[i].localRotation=Quaternion.Euler(sign*Mathf.Sin(phase)*27*motion,0,sign*5);
+   Vector3 end=anchors[i]!=null?root.InverseTransformPoint(anchors[i].position):Vector3.zero;
+   if(end.sqrMagnitude<.002f||end.sqrMagnitude>16)end=new Vector3(sign*.36f,-.13f,.24f);
+   var mid=(shoulder+end)*.5f+new Vector3(sign*.11f,-.12f,-.085f)*Mathf.Clamp01(1-(end-shoulder).magnitude*.7f);
+   Link(arms[2*i],shoulder,mid);Link(arms[2*i+1],mid,end);
+   Bend(i,root.TransformPoint(end));
+   if(hands[i]!=null){hands[i].localPosition=end;if(peer==0)hands[i].rotation=Quaternion.Euler(0,180,0);else if(cam!=null)hands[i].rotation=cam.transform.rotation;}
+  }
+ }
+ void OnGUI(){
+  if(peer==0||!Looks.show||Event.current.type!=EventType.Repaint||rig==null||body==null||!body.gameObject.activeInHierarchy||string.IsNullOrEmpty(nickname))return;
+  var cam=Camera.main;if(cam==null)return;
+  var p=cam.WorldToScreenPoint(body.position+Vector3.up*(height*.55f+.06f));if(p.z<.15f||p.z>35)return;
+  if(label==null)label=new GUIStyle(GUI.skin.label){richText=false,wordWrap=false,alignment=TextAnchor.MiddleCenter,clipping=TextClipping.Clip,fontStyle=FontStyle.Bold};
+  label.fontSize=Mathf.Clamp((int)(Screen.height/53f),14,25);label.normal.textColor=Color.white;
+  var text=new GUIContent(nickname.Replace('\n',' ').Replace('\r',' '));var size=label.CalcSize(text);
+  float w=Mathf.Min(330,size.x+20),h=size.y+5;
+  Rect rect=new Rect(Mathf.Round(p.x-w/2),Mathf.Round(Screen.height-p.y-h),w,h);
+  var old=GUI.color;GUI.color=new Color(.055f,.05f,.08f,.89f);GUI.DrawTexture(rect,Texture2D.whiteTexture);
+  GUI.color=new Color(1,.32f,.16f);GUI.DrawTexture(new Rect(rect.x,rect.y,3,h),Texture2D.whiteTexture);
+  GUI.color=Color.white;GUI.Label(rect,text,label);GUI.color=old;
+ }
+}
