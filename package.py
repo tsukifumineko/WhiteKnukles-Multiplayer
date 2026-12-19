@@ -16,7 +16,7 @@ with ZipFile(target, 'w', ZIP_DEFLATED) as out:
     out.write('icon.png')
     out.write('manifest.json')
     out.writestr('README.md', readme('README.md') + '\n---\n\n' + readme('README.ru.md'))
-    for name in ['plugins/KnucklePanel.dll', 'patchers/KnucklePreloader.dll']:
+    for name in ['plugins/KnucklePanel.dll']:
         out.write(Path('dist') / name, name)
 with ZipFile(target) as package:
     assert package.testzip() is None

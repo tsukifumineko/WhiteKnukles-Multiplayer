@@ -16,17 +16,15 @@ An experimental Steam co-op add-on for **White Knuckle**. Get your group into a 
 | Campaign | Wait until everyone appears in the lobby. The host selects **Start Game**. Late arrivals spectate. |
 | Appearance | Pick a preset or import a static OBJ up to 4 MB. Everyone needs the same file to see a custom model. |
 
-The host tracks limited ammo and supported loot boxes. Inventories stay separate. The add-on also adjusts enemy targeting, grab releases, gate timing and attachments on moving platforms. Some objects can still drift or remain local.
+The host tracks limited ammo and supported loot boxes. Inventories stay separate. The add-on also adjusts enemy targeting, grab releases, gate timing and rotating platforms. Some objects can still drift or remain local.
 
 ## Install on every PC
 
-Target build **27525408** · Steam · Windows x64 or Proton · BepInEx 5
+**Version 5.0.0** · Steam · Windows x64 or Proton · White Knuckle build 27525408
 
-1. Close the game. Use a clean mod profile and back up your saves. Keep other co-op mods and older patched DLLs out of this profile.
-2. Install [BepInExPack](https://thunderstore.io/c/white-knuckle/p/BepInEx/BepInExPack/). For a manual Proton install, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` in Steam launch options.
-3. Download [Multi-Knuckles v1.0d](https://github.com/briliuriabreal-afk/Multi-Knuckles/releases/tag/v1.0d) separately. Copy its **plugins** contents into the active profile’s **BepInEx/plugins**. Rename **WKMultiPlayerMod.dll** to **WKMultiPlayerMod.dll.original** before launching. Keep the companion files alongside it.
-4. Install this package in the same profile. For manual installation, merge its **plugins** and **patchers** directories into **BepInEx**. To build from source, see [BUILD.md](BUILD.md).
-5. Start from Steam. On first launch the preloader checks the original file and creates a patched copy locally. If the menu is missing, check the exact filename, version and BepInEx logs.
+1. Close the game and open **White Knuckle** in r2modman or Thunderstore Mod Manager. Use a fresh profile, especially if you previously installed version 4. Remove any manual installation from the game directory first. Back up your saves and models.
+2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept dependencies. The manager installs **BepInExPack** and [Simple Multi Player](https://thunderstore.io/c/white-knuckle/p/WK_Simple_Multi/Simple_Multi_Player/) automatically. No separate downloads, file renaming or preloader patching.
+3. Choose **Start modded**. Use the same profile versions on every PC. If Multiplayer is missing, check the profile's BepInEx log and confirm that all three packages are enabled.
 
 ## Save and resume
 
@@ -36,8 +34,8 @@ Each player should back up `WhiteKnuckleCoop/<Steam ID>/` beside the game's `Pla
 
 ## Update or uninstall
 
-Close the game. Remove only the generated `WKMultiPlayerMod.dll` and its `.knucklepanel` stamp. For updates, replace both add-on DLLs and launch again. To uninstall, remove `KnucklePreloader.dll` and `KnucklePanel.dll`, then rename the original file back to `WKMultiPlayerMod.dll`.
+Manage updates and removal in your mod manager. Disable Simple Multi Player too if you no longer want multiplayer.
 
 For bug reports, include game and mod versions, host or guest role, steps to reproduce and relevant log lines. Redact Steam IDs and local paths.
 
-Unofficial community project by [tsukifumineko](https://github.com/tsukifumineko). White Knuckle belongs to Dark Machine Games. This package contains only the add-on and requires the separate dependency listed above.
+Unofficial community project by [tsukifumineko](https://github.com/tsukifumineko). White Knuckle belongs to Dark Machine Games.

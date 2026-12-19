@@ -81,11 +81,10 @@ static class Looks{
  static string pref=>Path.Combine(Root,"selected.txt");
  static string sent;static ulong last;
  public static Lobby current;
- public static string Label(string k)=>k=="rust"?"Rescuer   /   Orange":k=="ice"?"Explorer   /   Blue":k=="hazard"?"Miner   /   Yellow":k=="slug"?"Slugcat":files.ContainsKey(k)?Path.GetFileNameWithoutExtension(files[k]):"Rescuer";
+ public static string Label(string k)=>k=="rust"?"Rescuer   /   Orange":k=="ice"?"Explorer   /   Blue":k=="hazard"?"Miner   /   Yellow":files.ContainsKey(k)?Path.GetFileNameWithoutExtension(files[k]):"Rescuer";
  public static void Scan(){
   files.Clear();foreach(var k in new[]{"rust","ice","hazard"})files[k]="";
   try{
-   if(File.Exists(Bundle))files["slug"]=Bundle;
    if(Directory.Exists(Root))foreach(var path in Directory.EnumerateFiles(Root).Where(p=>p.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)).OrderBy(x=>x).Take(100)){
     if(new FileInfo(path).Length<=4194304)files[Key(path)]=path;
    }
@@ -93,7 +92,6 @@ static class Looks{
   }catch(Exception e){Debug.LogWarning(e.Message);}
   if(!files.ContainsKey(choice))choice="rust";
  }
- public static string Bundle=>Path.Combine(Path.GetDirectoryName(Root),"WKMPMod_Skins","sliznekoshka","model.bundle");
  static string Key(string p){
   uint hash=2166136261;foreach(byte v in File.ReadAllBytes(p))hash=unchecked((hash^v)*16777619);
   return "obj"+hash.ToString("x8");
@@ -246,7 +244,6 @@ class ClimberView:MonoBehaviour{
  GameObject rig; Renderer[] original;Vector3 previous;float sample,phase,motion;float height=1.8f;
  readonly List<Mesh> owned=new List<Mesh>();
  Material ink;
- static GameObject slug;
  GUIStyle label;
  public void Init(ulong id,string nick,Component b,Component left,Component right,Component nametag){
   peer=id;nickname=nick??"";
@@ -338,15 +335,6 @@ class ClimberView:MonoBehaviour{
    Debug.Log("[Climber] Using hand "+key+" / "+palette+" vertices="+vs.Count);var mesh=new Mesh();if(vs.Count>=65535)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;mesh.SetVertices(vs);mesh.SetColors(cs);mesh.SetTriangles(ts,0);mesh.RecalculateBounds();return mesh;
   }finally{Destroy(tex);if(pal!=null)Destroy(pal);}
  }
- static GameObject Slug(){
-  if(slug!=null)return slug;
-  var ab=AssetBundle.LoadFromFile(Looks.Bundle);if(ab==null)return null;
-  try{
-   var asset=ab.LoadAllAssets<GameObject>().FirstOrDefault();
-   if(asset!=null){var node=asset.GetComponentsInChildren<Transform>(true).FirstOrDefault(x=>x.name=="MK_Body");if(node!=null)slug=node.gameObject;}
-   return slug;
-  }finally{ab.Unload(false);}
- }
  Transform[] upper=new Transform[2],lower=new Transform[2],wrist=new Transform[2];
  Vector3[] baseArm=new Vector3[2],baseWrist=new Vector3[2];
  void BindArms(GameObject obj){
@@ -408,7 +396,7 @@ class ClimberView:MonoBehaviour{
   foreach(var mesh in owned)Destroy(mesh);owned.Clear();
   Array.Clear(legs,0,2);Array.Clear(arms,0,4);Array.Clear(hands,0,2);
  }
- void OnDestroy(){Clear();if(ink!=null)Destroy(ink);}
+ void OnDestroy(){KnucklePanel.Forget(this);Clear();if(ink!=null)Destroy(ink);}
  void Rebuild(string raw){
   Clear();if(ink==null)ink=MakeInk();
   rig=new GameObject("WK_Climber");rig.transform.SetParent(transform,false);
@@ -417,23 +405,6 @@ class ClimberView:MonoBehaviour{
   bool custom=false;
   try{
    if(model.StartsWith("obj")){Part("Body mesh",Shape.Obj(Looks.files[model]));custom=true;}
-   if(model=="slug"&&Slug()!=null){
-    var obj=Instantiate(slug,rig.transform,false);obj.SetActive(true);
-    obj.transform.localPosition=Vector3.zero;
-    BindArms(obj);
-    foreach(var item in obj.GetComponentsInChildren<Renderer>(true))Lit(item);
-    var renderers=obj.GetComponentsInChildren<Renderer>(true);
-    custom=renderers.Length>0;
-    if(custom){
-     var bounds=renderers[0].bounds;foreach(var r in renderers)bounds.Encapsulate(r.bounds);
-     if(bounds.size.y>0.001f){
-      float ratio=1.73f/bounds.size.y;
-      var center=obj.transform.InverseTransformPoint(bounds.center);
-      obj.transform.localScale*=ratio;
-      obj.transform.localPosition-=rig.transform.InverseTransformPoint(obj.transform.TransformPoint(center));
-     }
-    }
-   }
   }catch(Exception e){Debug.LogWarning("[Climber] Model: "+e.Message);}
   if(!custom)Part("Climber",Shape.Body(model));
   for(int i=0;i<2;i++){

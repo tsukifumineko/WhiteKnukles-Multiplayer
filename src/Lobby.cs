@@ -11,7 +11,7 @@ using System.Reflection;
 public partial class KnucklePanel:MonoBehaviour{
  bool owner,starting;
  public static bool IsLocalNumber(ulong id){return id>76500000000000000UL&&id<=76500000000000000UL+int.MaxValue;}
- const string SyncKey="wk_campaign_v2";
+ const string SyncKey="wk_campaign_v5";
  static float syncNext,seenAt,loadingUntil;
  static string seen="",published="",syncText="";
  static ulong tracked;
@@ -23,14 +23,14 @@ public partial class KnucklePanel:MonoBehaviour{
  !int.TryParse(p[2],out seed)||seed==0||(p[3]!="0"&&p[3]!="1")||(p[4]!="0"&&p[4]!="1"))return false;
  iron=p[3]=="1";hard=p[4]=="1";return true;
  }
- public static bool HostOwnsRoom()=>SteamClient.IsValid&&Master;
+
  public static bool CanReceive(){return (InMenu()||soloConfirmed)&&Time.realtimeSinceStartup>=loadingUntil;}
  public static bool LoadCampaign(string name,int? seed,bool iron,bool hard){
  if(name!="GM_Campaign"||!seed.HasValue||seed.Value==0||(!InMenu()&&!soloConfirmed))return false;
  if(!CanReceive())return true;
  var mode=Campaign();
  if(mode==null)return false;
- if(!Join(seed.Value))return true;
+ if(!Join(seed.Value))return false;
  soloConfirmed=soloOffer=false;Time.timeScale=1;
  UseSeed(seed.Value);
  SettingsManager.settings.g_iron=iron;SettingsManager.settings.g_hard=hard;
@@ -71,7 +71,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(!ReadRun(data,leader,roomId,out var seed,out var iron,out var hard)){seen=syncText="";return false;}
  if(seen!=data){seen=data;seenAt=now;syncText="Syncing world…";return false;}
  if(now-seenAt<3)return false;
- if(string.IsNullOrEmpty(lobby.GetData("wk_run4"))){syncText="Host needs Coop 4";return false;}
+ if(string.IsNullOrEmpty(lobby.GetData("wk_run4"))){syncText="Host needs version 5";return false;}
  syncText="Loading campaign…";
  if(LoadCampaign("GM_Campaign",seed,iron,hard))return true;
  syncText="Campaign not found. Check your game version.";
@@ -81,9 +81,6 @@ public partial class KnucklePanel:MonoBehaviour{
  static M_Gamemode Campaign(){
  return Resources.FindObjectsOfTypeAll<M_Gamemode>().FirstOrDefault(x=>x!=null&&x.name=="GM_Campaign"&&x.gamemodeScene=="Game-Main");
  }
- public static string ItemValue(Item item,string key,bool flag){return item.GetFirstDataStringByType(key,flag).ToString();}
- public static Transform ParentRoot(){return WorldLoader.GetCurrentLevelParentRoot();}
- public static void GameFlag(string key,bool a,string value,bool b,bool c){CL_GameManager.SetGameFlag(key,a,value,b,c);}
  public static bool WorldReady(){
  return UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="Game-Main"&&WorldLoader.instance!=null&&WorldLoader.instance.seed!=0;
  }
@@ -114,14 +111,14 @@ public partial class KnucklePanel:MonoBehaviour{
  Install();
  var b=obj.GetComponent<Button>();
  var caption=obj.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
- if(caption!=null){float size=caption.fontSize;caption.fontSizeMin=size*.68f;caption.fontSizeMax=size;caption.enableAutoSizing=true;caption.textWrappingMode=TMPro.TextWrappingModes.NoWrap;}
+ if(caption!=null){caption.text="MULTIPLAYER";float size=caption.fontSize;caption.fontSizeMin=size*.68f;caption.fontSizeMax=size;caption.enableAutoSizing=true;caption.textWrappingMode=TMPro.TextWrappingModes.NoWrap;}
  var p=obj.AddComponent<KnucklePanel>();
  var t=Type.GetType("WKMPMod.Core.MPCore, WKMultiPlayerMod",true);
  p.core=UnityEngine.Object.FindFirstObjectByType(t);
- var flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+ var flags=BindingFlags.Static|BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
  p.host=t.GetMethod("Host",flags,null,new[]{typeof(string[])},null);
  p.join=t.GetMethod("Join",flags,null,new[]{typeof(string[])},null);
- p.leave=t.GetMethod("Leave",flags); p.network=t.GetField("_MPsteamworks",flags); p.current=p.network.FieldType.GetField("_currentLobby",flags); if(p.current==null||p.leave==null)throw new Exception("Lobby bindings missing");
+ p.leave=t.GetMethod("Leave",flags); p.network=t.GetField("_MPSteamworks",flags); p.current=p.network.FieldType.GetField("_currentLobby",flags); if(p.current==null||p.leave==null)throw new Exception("Lobby bindings missing");
  if(p.core==null||p.host==null||p.join==null)throw new Exception("MPCore not found");
  b.onClick=new Button.ButtonClickedEvent();
  b.onClick.AddListener(p.Toggle);

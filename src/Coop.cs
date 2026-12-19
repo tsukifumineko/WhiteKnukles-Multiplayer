@@ -69,13 +69,13 @@ public partial class KnucklePanel {
  if(resuming&&(d==null||l.Members.Any(x=>x.Id.Value!=l.Owner.Id.Value&&l.GetMemberData(x,"wk_has4")!=latest))){
  status="Every player needs a copy of this save";starting=false;return false;}
  var run=Guid.NewGuid().ToString("N");
- if(!l.SetData("wk_run4",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
+ if(!l.SetData("wk_run5",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
  ResetWorld();epoch=run;active=true;Prepare(d);return true;
  }
  static string offered="";
  static bool Join(int seed){
  if(session.Id.Value==0)return false;
- var parts=(session.GetData("wk_run4")??"").Split(':');
+ var parts=(session.GetData("wk_run5")??"").Split(':');
  if(parts.Length!=3||!Guid.TryParseExact(parts[0],"N",out _))return false;
  bool watch=!parts[2].Split(',').Contains(SteamClient.SteamId.Value.ToString())||played==parts[0];
  var d=Read(parts[1],leaderId);
@@ -117,7 +117,7 @@ public partial class KnucklePanel {
  catch(Exception e){Debug.LogError("[KnucklePanel] "+name+" "+e);}
  }
  static void Install(){
- if(installed)return;installed=true;hooks=new Harmony("wk.panel.coop4");
+ if(installed)return;installed=true;hooks=new Harmony("wk.panel.coop5");
  UnityEngine.SceneManagement.SceneManager.activeSceneChanged+=(oldScene,newScene)=>{
  if(newScene.name=="Main-Menu"){
  active=observer=soloOffer=soloConfirmed=coopScene=false;diskState=null;loadingUntil=0;
@@ -132,7 +132,7 @@ public partial class KnucklePanel {
  Hook(AccessTools.TypeByName("SteamManager+SteamLeaderboardApi"),"PlaceScore","Score");
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 4 ready");
+ Debug.Log("[KnucklePanel] Coop 5 ready");
  }
  public class DiskHUD:MonoBehaviour{
  Transform focus;float nextFind;
@@ -188,7 +188,7 @@ public partial class KnucklePanel {
  static void ResetWorld(){
  used.Clear();stations.Clear();keys.Clear();spins.Clear();grants.Clear();beasts.Clear();hits.Clear();
  recoverUntil=0;huntEvents.Clear();supplies.Clear();opened.Clear();holders.Clear();grabbing=owners="";
- movers.Clear();corrections.Clear();phaseData=null;
+ gates.Clear();corrections.Clear();phaseData=null;
  request=snapshot=lastHit=ack="";refill=null;
  }
  static void RandomStart(Component __instance,out UnityEngine.Random.State? __state){
@@ -235,10 +235,8 @@ public partial class KnucklePanel {
  if(!Master)return; var t=nearest(__instance.transform.position);if(t==null)return;
  __instance.SetTarget(t);__instance.SetTargetPosition(t.position);
  }
- static bool Below(Vector3 __0,Vector3 __1,ref bool __result){
- if(!active)return true;__result=__1.y<__0.y+.25f;return false;
- }
  static void WorldTick(Lobby l){
+ CheckGates();
  Phase(l);
  if(members>1&&beasts.Count!=0)Grabs(l);
  if(Master){
@@ -270,7 +268,6 @@ public partial class KnucklePanel {
  var data=l.GetData("wk_stock4")??"";
  if(data!=snapshot&&data.StartsWith(epoch+":")){snapshot=data;RestoreStock(data.Substring(epoch.Length+1));}
  }}
- static Type PatchType(string s)=>Type.GetType("WKMPMod.Net.Patches.Patch_"+s+", WKMultiPlayerMod",true);
  static bool observer,soloOffer,soloConfirmed;
  static string played="";
  static bool Playing()=>!observer;
@@ -296,54 +293,18 @@ public partial class KnucklePanel {
  Hook(typeof(UT_FaceController),"StartHunt",null,"HuntSignal");
  Hook(typeof(UT_SPT_Spawner),"Start",null,"IndexSupply");
  hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"Supply"));
- Hook(Type.GetType("WKMPMod.Component.LocalPlayer, WKMultiPlayerMod"),"TrySendLocalPlayerData","Playing");
+ Hook(Type.GetType("WKMPMod.Components.LocalPlayer, WKMultiPlayerMod"),"TrySendLocalPlayerData","Playing");
  Hook(typeof(ENT_Player),"Damage","Playing");Hook(typeof(Item_Object),"CanPickup","Playing");
  
- Hook(typeof(UT_Platform),"UpdatePosition",null,"RegisterPlatform");Hook(typeof(UT_PathMover),"OnEnable",null,"Mover");Hook(typeof(UT_Spin),"Start",null,"Mover");Hook(typeof(UT_Spin),"Update",null,"Smooth");
+ Hook(typeof(UT_Spin),"Update",null,"Smooth");
  Hook(typeof(UT_ItemRecharger),"CanRecharge","Station");
  Hook(typeof(UT_ItemRecharger),"Recharge","Charge");
  foreach(var t in new[]{typeof(UT_Spin),typeof(UT_RandomChildActivator)})Hook(t,"Start","RandomStart","RandomEnd");
  foreach(var t in new[]{typeof(DEN_Barnacle),typeof(DEN_VentThing)}){
  Hook(t,"Damage",null,"Rescue");Hook(t,t==typeof(DEN_Barnacle)?"Start":"Awake",null,"Track");}
- nearest=(Func<Vector3,Transform>)Delegate.CreateDelegate(typeof(Func<Vector3,Transform>),AccessTools.Method(PatchType("VentThing"),"NearestAlivePlayer"));
+ nearest=Nearest;
  Hook(typeof(DEN_Teeth),"Update","Aim");Hook(typeof(DEN_Face),"Update","Aim");
- Hook(PatchType("SiloGateCoop"),"IsBelow","Below");
- }
- public static bool SkipSnapshot()=>active&&members==1;
- static Dictionary<int,Transform> movers=new Dictionary<int,Transform>();
- static void Mover(Component __instance){if(active)movers[Key(__instance.transform)]=__instance.transform;}
- static void RegisterPlatform(UT_Platform __instance){if(active&&registered.Add(__instance))Mover(__instance);}
- static HashSet<UT_Platform> registered=new HashSet<UT_Platform>();
- static Transform support;
- static Vector3 pin;
- static Quaternion angle;
- public static string AnchorName(string name,Transform t){
- if(!active)return name;
- var p=t.parent;
- while(p!=null){
- if(p.GetComponent<UT_Platform>()!=null||p.GetComponent<UT_Spin>()!=null||p.GetComponent<UT_PathMover>()!=null){
- var v=p.InverseTransformPoint(t.position);var r=Quaternion.Inverse(p.rotation)*t.rotation;
- return name+"~"+Key(p)+"~"+string.Join(",",new[]{v.x,v.y,v.z,r.x,r.y,r.z,r.w}.Select(x=>x.ToString("R",System.Globalization.CultureInfo.InvariantCulture)));
- }
- p=p.parent;
- }
- return name;
- }
- public static string ParseAnchor(string name){
- support=null;
- if(string.IsNullOrEmpty(name)||!name.Contains("~"))return name;
- var a=name.Split('~');
- if(a.Length==3&&a[2].Length<160&&int.TryParse(a[1],out int k)&&movers.TryGetValue(k,out var p)&&p!=null){
- var f=a[2].Split(',');var v=new float[7];if(f.Length!=7)return a[0];
- for(int i=0;i<7;i++)if(!float.TryParse(f[i],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out v[i])||float.IsNaN(v[i])||Math.Abs(v[i])>500)return a[0];
- support=p;pin=new Vector3(v[0],v[1],v[2]);angle=new Quaternion(v[3],v[4],v[5],v[6]).normalized;
- }return a[0];
- }
- public static void AnchorSpawn(GameObject obj){if(support!=null)AnchorUpdate(obj.transform,obj.transform.position,obj.transform.rotation);}
- public static void AnchorUpdate(Transform t,Vector3 pos,Quaternion rot){
- if(support==null){t.SetPositionAndRotation(pos,rot);return;}
- if(t.parent!=support)t.SetParent(support,true);
- t.localPosition=pin;t.localRotation=angle;support=null;
+ Hook(typeof(UT_SimpleAnimatorController),"SetAnimatorBool","Gate");
  }
  static float nextPhase;
  static string phaseData;

@@ -1,7 +1,10 @@
 {
   "name": "WhiteKnukles_Multiplayer",
-  "version_number": "4.0.0",
+  "version_number": "5.0.0",
   "website_url": "https://github.com/tsukifumineko/WhiteKnukles-Multiplayer",
-  "description": "Steam co-op lobby, custom climbers and experimental disk checkpoints for White Knuckle. Requires manual installation of Multi-Knuckles v1.0d.",
-  "dependencies": ["BepInEx-BepInExPack-5.4.2305"]
+  "description": "Steam co-op lobby, custom climbers and experimental disk checkpoints. Install with a mod manager to get Simple Multi Player automatically.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2305",
+    "WK_Simple_Multi-Simple_Multi_Player-1.8.9"
+  ]
 }

@@ -8,6 +8,6 @@ bash build.sh
 python3 package.py
 ```
 
-The build references the local game and loader libraries. Only the two compiled add-on libraries go into the package alongside the icon, manifest and documentation.
+The build references the local game and loader libraries. The ZIP contains the panel DLL, the manifest, the icon and the bilingual guide. The manager resolves both dependencies.
 
-For a smoke test, use an isolated profile. Verify that a missing or altered original produces no output DLL. Install the supported dependency as described in the README and launch twice. Check that the generated DLL stays unchanged and that Multiplayer opens. Test a new campaign, a checkpoint and a restart with two separate Steam accounts before relying on saves.
+To test, import the ZIP in an isolated profile with the dependencies from manifest.json. Verify that Multiplayer opens, then check hosting, joining, a disk save and a restart with two separate accounts. No game files or third-party binaries are bundled.
