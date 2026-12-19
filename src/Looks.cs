@@ -396,7 +396,7 @@ class ClimberView:MonoBehaviour{
   foreach(var mesh in owned)Destroy(mesh);owned.Clear();
   Array.Clear(legs,0,2);Array.Clear(arms,0,4);Array.Clear(hands,0,2);
  }
- void OnDestroy(){KnucklePanel.Forget(this);Clear();if(ink!=null)Destroy(ink);}
+ void OnDestroy(){Clear();if(ink!=null)Destroy(ink);}
  void Rebuild(string raw){
   Clear();if(ink==null)ink=MakeInk();
   rig=new GameObject("WK_Climber");rig.transform.SetParent(transform,false);

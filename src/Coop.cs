@@ -69,13 +69,13 @@ public partial class KnucklePanel {
  if(resuming&&(d==null||l.Members.Any(x=>x.Id.Value!=l.Owner.Id.Value&&l.GetMemberData(x,"wk_has4")!=latest))){
  status="Every player needs a copy of this save";starting=false;return false;}
  var run=Guid.NewGuid().ToString("N");
- if(!l.SetData("wk_run5",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
+ if(!l.SetData("wk_run6",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
  ResetWorld();epoch=run;active=true;Prepare(d);return true;
  }
  static string offered="";
  static bool Join(int seed){
  if(session.Id.Value==0)return false;
- var parts=(session.GetData("wk_run5")??"").Split(':');
+ var parts=(session.GetData("wk_run6")??"").Split(':');
  if(parts.Length!=3||!Guid.TryParseExact(parts[0],"N",out _))return false;
  bool watch=!parts[2].Split(',').Contains(SteamClient.SteamId.Value.ToString())||played==parts[0];
  var d=Read(parts[1],leaderId);
@@ -117,7 +117,7 @@ public partial class KnucklePanel {
  catch(Exception e){Debug.LogError("[KnucklePanel] "+name+" "+e);}
  }
  static void Install(){
- if(installed)return;installed=true;hooks=new Harmony("wk.panel.coop5");
+ if(installed)return;installed=true;hooks=new Harmony("wk.panel.coop6");
  UnityEngine.SceneManagement.SceneManager.activeSceneChanged+=(oldScene,newScene)=>{
  if(newScene.name=="Main-Menu"){
  active=observer=soloOffer=soloConfirmed=coopScene=false;diskState=null;loadingUntil=0;
@@ -132,7 +132,7 @@ public partial class KnucklePanel {
  Hook(AccessTools.TypeByName("SteamManager+SteamLeaderboardApi"),"PlaceScore","Score");
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 5 ready");
+ Debug.Log("[KnucklePanel] Coop 6 ready");
  }
  public class DiskHUD:MonoBehaviour{
  Transform focus;float nextFind;
@@ -186,6 +186,7 @@ public partial class KnucklePanel {
  if(a.Length==2&&int.TryParse(a[0],out int k)&&int.TryParse(a[1],out int count)&&count>=0)used[k]=count;
  }}
  static void ResetWorld(){
+ ResetItems();
  used.Clear();stations.Clear();keys.Clear();spins.Clear();grants.Clear();beasts.Clear();hits.Clear();
  recoverUntil=0;huntEvents.Clear();supplies.Clear();opened.Clear();holders.Clear();grabbing=owners="";
  gates.Clear();corrections.Clear();phaseData=null;
@@ -272,6 +273,7 @@ public partial class KnucklePanel {
  static string played="";
  static bool Playing()=>!observer;
  static void Disconnect(){
+ if(active)ResetItems();
  if(observer){var p=ENT_Player.GetPlayer();if(p!=null){p.UnLock();p.UnlockInteraction();}}
  active=observer=soloOffer=soloConfirmed=false;leaderId=0;session=default;members=0;
  }
@@ -293,8 +295,10 @@ public partial class KnucklePanel {
  Hook(typeof(UT_FaceController),"StartHunt",null,"HuntSignal");
  Hook(typeof(UT_SPT_Spawner),"Start",null,"IndexSupply");
  hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"Supply"));
- Hook(Type.GetType("WKMPMod.Components.LocalPlayer, WKMultiPlayerMod"),"TrySendLocalPlayerData","Playing");
- Hook(typeof(ENT_Player),"Damage","Playing");Hook(typeof(Item_Object),"CanPickup","Playing");
+ Hook(typeof(ENT_Player),"Damage","Playing");Hook(typeof(Item_Object),"CanPickup","PickupAllowed");
+ Hook(typeof(Item_Object),"Start",null,"RegisterItem");
+ Hook(typeof(Item_Object),"OnPickup",null,"Picked");
+ Hook(typeof(Item_Object),"OnPlaceInWorld",null,"Dropped");
  
  Hook(typeof(UT_Spin),"Update",null,"Smooth");
  Hook(typeof(UT_ItemRecharger),"CanRecharge","Station");
@@ -359,7 +363,8 @@ public partial class KnucklePanel {
  if(!supplies.ContainsKey(k))IndexSupply(__instance);
  if(!supplies.ContainsKey(k))return true;
  if(observer||opened.Contains(k))return false;
- if(Master)return opened.Add(k);
+ if(replaying)return opened.Add(k);
+ if(Master){if(!opened.Add(k))return false;BroadcastBox(k);return true;}
  session.SetMemberData("wk_box4",epoch+":"+k);return false;
  }
  static void BoxRequest(string text){

@@ -11,7 +11,7 @@ using System.Reflection;
 public partial class KnucklePanel:MonoBehaviour{
  bool owner,starting;
  public static bool IsLocalNumber(ulong id){return id>76500000000000000UL&&id<=76500000000000000UL+int.MaxValue;}
- const string SyncKey="wk_campaign_v5";
+ const string SyncKey="wk_campaign_v6";
  static float syncNext,seenAt,loadingUntil;
  static string seen="",published="",syncText="";
  static ulong tracked;
@@ -71,7 +71,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(!ReadRun(data,leader,roomId,out var seed,out var iron,out var hard)){seen=syncText="";return false;}
  if(seen!=data){seen=data;seenAt=now;syncText="Syncing world…";return false;}
  if(now-seenAt<3)return false;
- if(string.IsNullOrEmpty(lobby.GetData("wk_run4"))){syncText="Host needs version 5";return false;}
+ if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6";return false;}
  syncText="Loading campaign…";
  if(LoadCampaign("GM_Campaign",seed,iron,hard))return true;
  syncText="Campaign not found. Check your game version.";
@@ -92,7 +92,7 @@ public partial class KnucklePanel:MonoBehaviour{
  void StartRun(){
  if(!InMenu()||!starting)return;
  try{
- var lobby=(Lobby)current.GetValue(network.GetValue(core));
+ var lobby=live;
  if(lobby.Id.Value!=id||id==0||lobby.Owner.Id.Value!=SteamClient.SteamId.Value){status="Only the host can start the game.";starting=false;open=InMenu();return;}
  var mode=Campaign();
  if(mode==null){status="Open Play and return to unlock Campaign.";starting=false;open=InMenu();return;}
@@ -106,34 +106,12 @@ public partial class KnucklePanel:MonoBehaviour{
  }
  bool open;
  string room="",status=""; float wait;
- object core; MethodInfo host,join;
- public static void Bind(GameObject obj){
- Install();
- var b=obj.GetComponent<Button>();
- var caption=obj.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
- if(caption!=null){caption.text="MULTIPLAYER";float size=caption.fontSize;caption.fontSizeMin=size*.68f;caption.fontSizeMax=size;caption.enableAutoSizing=true;caption.textWrappingMode=TMPro.TextWrappingModes.NoWrap;}
- var p=obj.AddComponent<KnucklePanel>();
- var t=Type.GetType("WKMPMod.Core.MPCore, WKMultiPlayerMod",true);
- p.core=UnityEngine.Object.FindFirstObjectByType(t);
- var flags=BindingFlags.Static|BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
- p.host=t.GetMethod("Host",flags,null,new[]{typeof(string[])},null);
- p.join=t.GetMethod("Join",flags,null,new[]{typeof(string[])},null);
- p.leave=t.GetMethod("Leave",flags); p.network=t.GetField("_MPSteamworks",flags); p.current=p.network.FieldType.GetField("_currentLobby",flags); if(p.current==null||p.leave==null)throw new Exception("Lobby bindings missing");
- if(p.core==null||p.host==null||p.join==null)throw new Exception("MPCore not found");
- b.onClick=new Button.ButtonClickedEvent();
- b.onClick.AddListener(p.Toggle);
- b.onClick.Invoke();
- if(!p.open)throw new Exception("Listener failed");
- p.open=false;Debug.Log("[KnucklePanel] Campaign available: "+(Campaign()!=null));
- Debug.Log("[KnucklePanel] Multiplayer click tested; Host and Join ready");
- }
- MethodInfo leave; FieldInfo network,current;
  ulong last,id; string title=""; int count; float next;
  bool pending,friends=true,confirm; bool overlay;
  Friend[] list; int page;
  void Friends(){
  try{
- var lobby=(Lobby)current.GetValue(network.GetValue(core));
+ var lobby=live;
  var inside=lobby.Members.Select(f=>f.Id.Value).ToArray();
  list=SteamFriends.GetFriends().Where(f=>!f.IsMe&&!inside.Contains(f.Id.Value)).OrderByDescending(f=>f.IsOnline).ThenBy(f=>f.Name).ToArray();
  page=0;status=list.Length==0?"No Steam friends available":"";
@@ -147,16 +125,16 @@ public partial class KnucklePanel:MonoBehaviour{
  }
  void OnDisable(){UnityEngine.SceneManagement.SceneManager.activeSceneChanged-=SwitchScene;ClosePanel();}
  void OnEnable(){UnityEngine.SceneManagement.SceneManager.activeSceneChanged+=SwitchScene;}
- void SwitchScene(UnityEngine.SceneManagement.Scene before,UnityEngine.SceneManagement.Scene after){ClosePanel();starting=false;}
+ void SwitchScene(UnityEngine.SceneManagement.Scene before,UnityEngine.SceneManagement.Scene after){FreeFonts();menuRetry=0;ClosePanel();starting=false;}
 
  void Update(){
+ TickNetwork();MenuUpdate();
  if(!InMenu()){if(open)ClosePanel();return;}
  if(Time.unscaledTime<next)return;
  next=Time.unscaledTime+.55f;
  try{
- var net=network.GetValue(core);
- if(net==null||!SteamClient.IsValid)return;
- Lobby lobby=(Lobby)current.GetValue(net);
+ if(!SteamClient.IsValid)return;
+ Lobby lobby=live;
  ulong key=lobby.Id.Value;
  int size=key==0?0:lobby.MemberCount;
  if(size<1)key=0;
@@ -164,7 +142,7 @@ public partial class KnucklePanel:MonoBehaviour{
  list=null;myReady=false;id=key; pending=false;confirm=false;status=id==0?"You left the lobby":"";
 
  }
- if(pending&&Time.unscaledTime>wait){pending=false;status="Steam could not join. Check your lobby ID and connection.";}
+ if(pending&&Time.unscaledTime>wait){attempt++;pending=false;status="Steam could not join. Check your lobby ID and connection.";}
  if(id==0||!open)return;
  title=lobby.GetData("name");
  count=size;owner=lobby.Owner.Id.Value==SteamClient.SteamId.Value;
@@ -180,7 +158,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(room.Length==0&&!create){status="Enter a lobby name or ID";return;}
  if(room.Length==0)room="White Knuckle";
  try{pending=true;wait=Time.unscaledTime+15;
- (create?host:join).Invoke(core,new object[]{create?new[]{room,friends?"friends":"public","8"}:new[]{room}});
+ OpenLobby(create,room);
  status=create?"Creating Steam lobby…":"Connecting…";}
  catch(Exception e){pending=false;Debug.LogException(e);status="Command failed. See Player.log";}
  }
@@ -189,7 +167,7 @@ public partial class KnucklePanel:MonoBehaviour{
  GUIStyle type,edit;
  Texture2D plate,cover;
  bool[] ready=new bool[0];bool myReady;string[] crew=new string[0];ulong captain;
- void OnDestroy(){DropPreview();if(cover!=null)Destroy(cover);if(plate!=null)Destroy(plate);}
+ void OnDestroy(){FreeFonts();DropPreview();if(cover!=null)Destroy(cover);if(plate!=null)Destroy(plate);}
  void InitSkin(){
  if(type!=null)return;
  type=new GUIStyle(GUIStyle.none){alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip,richText=false};
@@ -229,6 +207,7 @@ public partial class KnucklePanel:MonoBehaviour{
  GUI.color=Hex(c);GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);GUI.color=Color.white;
  }
  void Text(int x,int y,int w,int h,string s,int size,int c=paper,bool bold=false,int align=0){
+ if(Event.current.type!=EventType.Repaint||GameText(x,y,w,h,s,size,c,bold,align))return;
  type.fontSize=size;type.fontStyle=bold?FontStyle.Bold:FontStyle.Normal;
  type.alignment=align==0?TextAnchor.MiddleLeft:align==1?TextAnchor.MiddleCenter:TextAnchor.MiddleRight;
  type.normal.textColor=Hex(c);
@@ -263,7 +242,7 @@ public partial class KnucklePanel:MonoBehaviour{
  try{
  GUI.DrawTexture(new Rect(0,0,304,556),cover);
  Text(22,15,265,26,"WHITE KNUCKLE",18,paper,true);
- Text(22,42,265,22,"CO-OP    /    04",14,0xDE3939,true);
+ Text(22,42,265,22,"CO-OP    /    06",14,0xDE3939,true);
  Text(22,437,265,40,"CAMPAIGN",30,paper,true);
  Fill(22,488,260,2,0xAC1B1D);
  Text(22,500,265,34,id==0?"STEAM":count+" / 8     IN LOBBY",17,dim,true);
@@ -321,7 +300,7 @@ public partial class KnucklePanel:MonoBehaviour{
  }
  if(!owner){
  if(Btn(28,391,584,54,syncText!=""?syncText:myReady?"Cancel ready":"Ready up",1,syncText=="")){
- try{var lobby=(Lobby)current.GetValue(network.GetValue(core));if(lobby.Id.Value==id){lobby.SetMemberData("wk_ready3",myReady?"0":"1");myReady=!myReady;status=myReady?"Waiting for the host to start":"";}}
+ try{var lobby=live;if(lobby.Id.Value==id){lobby.SetMemberData("wk_ready3",myReady?"0":"1");myReady=!myReady;status=myReady?"Waiting for the host to start":"";}}
  catch(Exception e){Debug.LogWarning(e.Message);}
  }
  }else if(Btn(28,391,latest==""?584:280,54,starting?"STARTING…":"START GAME",1,!starting)){
@@ -330,7 +309,7 @@ resuming=false;starting=true;ClosePanel();Invoke("StartRun",0f);
  if(owner&&latest!=""&&Btn(320,391,292,54,"CONTINUE",1,!starting)){resuming=true;starting=true;Invoke("StartRun",0f);}
  if(Btn(28,455,286,36,confirm?"Cancel":"Minimize   F8")){if(confirm)confirm=false;else ClosePanel();}
  if(Btn(326,455,286,36,confirm?"Confirm leave":"Leave lobby",2)){
- if(confirm){leave.Invoke(core,new object[]{new string[0]});confirm=false;}else confirm=true;
+ if(confirm){ExitLobby();confirm=false;}else confirm=true;
  }
  }
  void ShowFriends(){
@@ -347,7 +326,7 @@ resuming=false;starting=true;ClosePanel();Invoke("StartRun",0f);
  Text(66,y+36,335,24,f.IsOnline?"Online":"Offline",14,dim);
  if(Btn(417,y+14,180,42,"Invite")){
  try{
- var lobby=(Lobby)current.GetValue(network.GetValue(core));
+ var lobby=live;
  status=lobby.Id.Value==id&&lobby.InviteFriend(f.Id)?"Invite requested for "+f.Name:"Steam declined the invitation.";
  }catch(Exception e){Debug.LogException(e);status="Could not send invitation";}
  }

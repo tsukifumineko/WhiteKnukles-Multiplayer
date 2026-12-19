@@ -2,9 +2,11 @@
 
 **English** · [Русский](README.ru.md) · [Report a bug](https://github.com/tsukifumineko/WhiteKnukles-Multiplayer/issues)
 
-An experimental Steam co-op add-on for **White Knuckle**. Get your group into a campaign, customize your climber and pick up the run again from a disk checkpoint.
+**6.0.0 · Standalone Steam co-op for White Knuckle**
 
-> **Before a long run**, test saving and loading together. Each player needs their own local checkpoint. Keep backups. Network recovery and moving objects still need multiplayer testing.
+Open **Multiplayer** directly below **Play**. Invite friends, choose a climber and start a campaign together. The menu uses the game's own typefaces. Steam handles the lobby and peer connections. BepInEx is the only mod dependency.
+
+> **Experimental release.** Everyone must run the same version. Test a checkpoint together before a long climb and keep backups. Each player needs a local copy. Version 6 cannot connect to versions 4 or 5.
 
 ## Play together
 
@@ -16,15 +18,19 @@ An experimental Steam co-op add-on for **White Knuckle**. Get your group into a 
 | Campaign | Wait until everyone appears in the lobby. The host selects **Start Game**. Late arrivals spectate. |
 | Appearance | Pick a preset or import a static OBJ up to 4 MB. Everyone needs the same file to see a custom model. |
 
-The host tracks limited ammo and supported loot boxes. Inventories stay separate. The add-on also adjusts enemy targeting, grab releases, gate timing and rotating platforms. Some objects can still drift or remain local.
+## What syncs
+
+Players exchange body and hand positions, appearance and knockout state. The host tracks supported ammo stations and loot boxes. Recognized world items send pickup and drop events. Inventory contents remain personal. Simultaneous pickups, generated items and moving platforms can still diverge. Enemy targeting and rescue events are experimental. Enemy movement, damage and physics are not fully synchronized.
 
 ## Install on every PC
 
-**Version 5.0.0** · Steam · Windows x64 or Proton · White Knuckle build 27525408
+Target game build **27525408** · Steam · Windows x64 or Proton
 
-1. Close the game and open **White Knuckle** in r2modman or Thunderstore Mod Manager. Use a fresh profile, especially if you previously installed version 4. Remove any manual installation from the game directory first. Back up your saves and models.
-2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept dependencies. The manager installs **BepInExPack** and [Simple Multi Player](https://thunderstore.io/c/white-knuckle/p/WK_Simple_Multi/Simple_Multi_Player/) automatically. No separate downloads, file renaming or preloader patching.
-3. Choose **Start modded**. Use the same profile versions on every PC. If Multiplayer is missing, check the profile's BepInEx log and confirm that all three packages are enabled.
+1. Close the game. Use a fresh profile in r2modman or Thunderstore Mod Manager. Keep your old profile for rollback. Remove manual copies from the game directory before using a manager.
+2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept BepInExPack. Choose **Start modded**.
+3. For manual installation instead, install **BepInEx 5 x64** and copy only `plugins/KnucklePanel.dll` into `BepInEx/plugins/`. On Proton, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` if needed.
+
+Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.0**. Press **F8** from the main menu as a fallback.
 
 ## Save and resume
 
@@ -32,9 +38,9 @@ The host uses a disk at an in-game terminal. Wait for **Disk / players saved** t
 
 Each player should back up `WhiteKnuckleCoop/<Steam ID>/` beside the game's `Player.log`. Joining from a solo run with **F9** leaves it without saving.
 
-## Update or uninstall
+## Rollback and removal
 
-Manage updates and removal in your mod manager. Disable Simple Multi Player too if you no longer want multiplayer.
+Switch to your previous profile or choose the desired release from [Versions](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/versions). Follow that version's instructions. Back up saves before switching. For manual removal, close the game and move KnucklePanel.dll outside BepInEx/plugins.
 
 For bug reports, include game and mod versions, host or guest role, steps to reproduce and relevant log lines. Redact Steam IDs and local paths.
 
