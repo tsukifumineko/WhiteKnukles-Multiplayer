@@ -35,8 +35,17 @@ public partial class KnucklePanel {
   menuEntry.onClick.AddListener(Toggle);
   var label=obj.GetComponentInChildren<TextMeshProUGUI>(true);
   label.text="MULTIPLAYER";
-  label.fontSizeMax=original.fontSize;label.fontSizeMin=original.fontSize*.6f;
-  label.enableAutoSizing=true;label.textWrappingMode=TextWrappingModes.NoWrap;
+  label.enableAutoSizing=false;
+  label.font=original.font;
+  label.fontSharedMaterial=original.fontSharedMaterial;
+  label.fontSize=original.fontSize;
+  label.fontStyle=original.fontStyle;
+  label.fontWeight=original.fontWeight;
+  label.characterSpacing=original.characterSpacing;
+  label.textWrappingMode=TextWrappingModes.NoWrap;
+  label.overflowMode=TextOverflowModes.Overflow;
+  label.horizontalAlignment=HorizontalAlignmentOptions.Left;
+  StartCoroutine(MatchPlay(original,label));
   if(group.GetComponent<LayoutGroup>()==null){
    var rect=(RectTransform)obj.transform;
    float gap=((RectTransform)play).rect.height+5;
@@ -48,6 +57,18 @@ public partial class KnucklePanel {
   }
   LayoutRebuilder.MarkLayoutForRebuild((RectTransform)group);
   Debug.Log("[KnucklePanel] MULTIPLAYER after "+play.name+" / "+headingFont.name+" / "+bodyFont.name);
+ }
+ static System.Collections.IEnumerator MatchPlay(TextMeshProUGUI play,TextMeshProUGUI label){
+  yield return null;
+  if(play==null||label==null)yield break;
+  Canvas.ForceUpdateCanvases();
+  play.ForceMeshUpdate(true);
+  label.enableAutoSizing=false;
+  label.fontSize=play.fontSize;
+  float extra=label.GetPreferredValues("MULTIPLAYER",10000,10000).x+8-label.rectTransform.rect.width;
+  if(extra>0)label.rectTransform.offsetMax+=Vector2.right*extra;
+  label.ForceMeshUpdate(true);
+  Debug.Log("[KnucklePanel] PLAY / MULTIPLAYER font "+label.font.name+" sizes "+play.fontSize+" / "+label.fontSize+" auto="+label.enableAutoSizing);
  }
  void FreeFonts(){
   foreach(var t in masks.Values)if(t!=null)Destroy(t);
