@@ -22,8 +22,9 @@ public partial class KnucklePanel {
  string SceneCode(M_Level room,float now){
   if(room==null)return "--";
   if(sampledRoom!=room){sampledRoom=room;sampleAt=now+1;geometry="--";}
-  if(geometry!="--"||now<sampleAt||CL_GameManager.IsLoading())return geometry;
-  // Sample large, stationary colliders once after entering a room. Ignore order.
+  if(now<sampleAt||CL_GameManager.IsLoading())return geometry;
+  // Sample large, stationary colliders periodically after entering a room. Ignore order.
+  sampleAt=now+6;
   var hashes=new List<int>();
   foreach(var c in room.GetComponentsInChildren<Collider>(false)){
    if(!c.enabled||c.isTrigger||c.attachedRigidbody!=null)continue;
@@ -38,8 +39,9 @@ public partial class KnucklePanel {
   }
   hashes.Sort();uint code=17;
   foreach(int value in hashes)code=unchecked(code*16777619^(uint)value);
+  var oldGeometry=geometry;
   geometry=hashes.Count==0?"N/A":code.ToString("X8");
-  Debug.Log("[KnucklePanel] Route "+mapCode+" room "+room.name+" geometry "+geometry);
+  if(geometry!=oldGeometry)Debug.Log("[KnucklePanel] Route "+mapCode+" room "+room.name+" geometry "+geometry);
   return geometry;
  }
  internal static KnucklePanel HudOwner;
@@ -49,7 +51,7 @@ public partial class KnucklePanel {
   if(Input.GetKeyDown(KeyCode.F7))hudMode=(hudMode+1)%3;
   if(now<hudNext&&hudRun==epoch)return;
   hudNext=now+.65f;
-  if(hudRun!=epoch){hudRun=epoch;lastReport="";hudReady=false;}
+  if(hudRun!=epoch){layoutKey="";sampledRoom=null;hudRun=epoch;lastReport="";hudReady=false;}
   try{
    var loader=WorldLoader.instance;
    var branch=loader.GetCurrentBranch();
@@ -62,12 +64,13 @@ public partial class KnucklePanel {
    string slot=pos<0?"--":(pos+1).ToString("00");
    string code=mapCode.Length==0?"--------":mapCode;
    string seed=scene==null?"--":scene.GetLevelSeed().ToString();
+   LayoutTick(scene,now);
    string geo=SceneCode(scene,now);
    string report=epoch+"|"+code+"|"+area+"|"+slot+"|"+ShortLabel(label,55)+"|"+seed+"|"+geo;
    if(lastReport!=report||now>=hudRetry){
     live.SetMemberData(ReportKey,report);lastReport=report;hudRetry=now+12;
    }
-   int count=live.MemberCount,confirmed=0;bool bad=false,walls=false;
+   int count=live.MemberCount,confirmed=0,same=0;bool bad=false,walls=false;
    hudRows.Clear();
    foreach(var member in live.Members){
     string msg=member.Id.Value==SteamClient.SteamId.Value?report:live.GetMemberData(member,ReportKey);
@@ -75,6 +78,7 @@ public partial class KnucklePanel {
     bool valid=parts.Length==7&&parts[0]==epoch&&parts[1]!="--------"&&parts[3]!="--"&&parts[5]!="--";
     bool mismatch=valid&&(parts[1]!=code||(parts[2]==area&&parts[3]==slot&&(parts[4]!=ShortLabel(label,55)||parts[5]!=seed)));
     if(valid&&parts[2]==area&&parts[3]==slot&&geo.Length==8&&parts[6].Length==8&&parts[6]!=geo)walls=true;
+    if(RunChecks.SameGeometry(valid&&!mismatch,area,slot,geo,parts[2],parts[3],parts[6]))same++;
     if(mismatch)bad=true;else if(valid)confirmed++;
     string summary=valid?("#"+parts[3]+"   "+ShortLabel(parts[4],38)+"    /    "+ShortLabel(parts[1],8)+"   "+ShortLabel(parts[6],8)):"Waiting for map";
     hudRows.Add((member.Id.Value==leaderId?"HOST   ":"")+ShortLabel(member.Name,20)+"     "+summary);
@@ -84,8 +88,8 @@ public partial class KnucklePanel {
    hudSlot="ROOM  "+slot+(total>0?" / "+total:"");
    hudLocation=ShortLabel(label,42);hudArea=area;
    hudSeed=runSeed.ToString();hudRoute=code;hudRooms=mapLength.ToString();hudGeo=geo;
-   hudState=Master&&!routeReady?"SENDING MAP":bad?"MISMATCH":walls?"CHECK GEO":count==1?"SOLO":confirmed==count?"MATCH  "+confirmed+"/"+count:"WAIT  "+confirmed+"/"+count;
-   hudTint=bad||walls?0xFF5454:hudState.StartsWith("MATCH")?0x91E6AE:0xF5C370;
+   hudState=Master&&!routeReady?"SENDING MAP":bad?"MISMATCH":walls?"CHECK GEO":count==1?"SOLO":same==count?"GEO MATCH":confirmed==count?"WAIT GEO":"WAIT  "+confirmed+"/"+count;
+   hudTint=bad||walls?0xFF5454:hudState=="GEO MATCH"?0x91E6AE:0xF5C370;
    if(!hudReady){
     var fonts=Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
     bodyFont=fonts.FirstOrDefault(x=>x!=null&&x.name.StartsWith("Ticketing"));
@@ -125,7 +129,7 @@ public partial class KnucklePanel {
    Text(16,4,283,31,hudLobby,22);
    Text(308,5,148,30,hudPeople,15,dim,false,1);
    HudPlate(464,7,132,25,hudTint==0xFF5454?hot:0x791313);
-   Text(470,7,120,25,hudState,15,hudTint==0xFF5454?0xFF5353:paper,false,1);
+   Text(470,7,120,25,hudState,15,hudTint==0xF5C370?paper:hudTint,false,1);
    HudPlate(604,7,40,25,0x535353);
    Text(604,7,40,25,"F7",14,paper,false,1);
    Fill(16,37,628,2,paper);

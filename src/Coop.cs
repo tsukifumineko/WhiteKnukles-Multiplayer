@@ -143,23 +143,18 @@ public partial class KnucklePanel {
  RouteHooks();
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 6.0.3 ready (route HUD, ready gate)");
+ Debug.Log("[KnucklePanel] Coop 6.0.4 ready (route HUD, ready gate)");
  }
  public class DiskHUD:MonoBehaviour{
- Transform focus;float nextFind;
  void Update(){
+ if(active&&Master&&Input.GetKeyDown(KeyCode.F6))RequestRestart();
  if(soloOffer&&Input.GetKeyDown(KeyCode.F9)){soloConfirmed=true;soloOffer=false;}
  }
  void LateUpdate(){
  if(!observer||!active||!WorldReady()||CL_GameManager.IsLoading()||CL_GameManager.gMan==null||CL_GameManager.gMan.isPaused)return;
  var p=ENT_Player.GetPlayer();
  if(p!=null&&!p.IsMoveLocked()){p.Lock();p.LockInteraction();}
- if(Time.unscaledTime>nextFind){
- nextFind=Time.unscaledTime+2;focus=null;
- foreach(var v in UnityEngine.Object.FindObjectsByType<ClimberView>(FindObjectsSortMode.None)){
- if(v.Peer==0)continue;
- focus=v.Body;if(v.Peer==leaderId)break;
- }}
+ var focus=Watch(Input.GetKeyDown(KeyCode.Tab));
  var cam=Camera.main;
  if(focus!=null&&cam!=null){
  var aim=focus.position+Vector3.up*.45f;
@@ -170,7 +165,8 @@ public partial class KnucklePanel {
  }
  void OnGUI(){
  if(soloOffer)GUI.Box(new UnityEngine.Rect(Screen.width/2-330,80,660,34),"F9    Leave solo without saving and join the host");
- if(observer&&active)GUI.Box(new UnityEngine.Rect(Screen.width/2-160,Screen.height-90,320,34),"SPECTATING   /   STEAM");
+ if(observer&&active)GUI.Box(new UnityEngine.Rect(Screen.width/2-185,Screen.height-90,370,34),watching==0?"NO LIVING PLAYERS":"SPECTATING   /   "+ShortLabel(new Friend((SteamId)watching).Name,22)+"   [TAB]");
+ if(active&&Master&&CL_GameManager.gMan!=null&&(fallen||CL_GameManager.gMan.isPaused||restartUntil>Time.realtimeSinceStartup)&&GUI.Button(new UnityEngine.Rect(Screen.width/2-110,Screen.height-51,220,38),restartUntil>Time.realtimeSinceStartup?"CONFIRM RESTART   [F6]":"RESTART   [F6]"))RequestRestart();
  if(Time.realtimeSinceStartup<until)GUI.Box(new UnityEngine.Rect(Screen.width/2-195,Screen.height-135,390,34),notice);}
  }
  static Dictionary<int,int> used=new Dictionary<int,int>();
@@ -197,6 +193,7 @@ public partial class KnucklePanel {
  if(a.Length==2&&int.TryParse(a[0],out int k)&&int.TryParse(a[1],out int count)&&count>=0)used[k]=count;
  }}
  static void ResetWorld(){
+ ClearRecovery();
  ClearRoute();
  ResetItems();
  used.Clear();stations.Clear();keys.Clear();spins.Clear();grants.Clear();beasts.Clear();hits.Clear();
@@ -224,7 +221,7 @@ public partial class KnucklePanel {
  }}
  static bool SharedRandom(Transform __0,ref PcgRandom __result){
  if(!active||runSeed==0||__0==null)return true;
- int hash=WorldKey(__0);
+ int hash=LayoutKey(__0);
  __result=new PcgRandom{inc=(ulong)(uint)hash*2+1,state=(ulong)(uint)runSeed};
  __result.Next();__result.Next();return false;
  }
@@ -236,7 +233,7 @@ public partial class KnucklePanel {
  }
  static void RandomStart(Component __instance,out UnityEngine.Random.State? __state){
  __state=null;if(!active||WorldLoader.instance==null)return;
- __state=UnityEngine.Random.state;UnityEngine.Random.InitState(WorldKey(__instance.transform));
+ __state=UnityEngine.Random.state;UnityEngine.Random.InitState(LayoutKey(__instance.transform));
  if(__instance is UT_Spin spin)spins[Key(spin.transform)]=spin;
  }
  static void RandomEnd(UnityEngine.Random.State? __state){if(__state.HasValue)UnityEngine.Random.state=__state.Value;}
@@ -315,6 +312,7 @@ public partial class KnucklePanel {
  static string played="";
  static bool Playing()=>!observer;
  static void Disconnect(){
+ if(fallen&&WorldReady()){var p=ENT_Player.GetPlayer();if(p!=null)p.Revive();}ClearRecovery();
  if(active)ResetItems();
  if(observer){var p=ENT_Player.GetPlayer();if(p!=null){p.UnLock();p.UnlockInteraction();}}
  active=observer=soloOffer=soloConfirmed=false;leaderId=0;session=default;members=0;
@@ -334,6 +332,7 @@ public partial class KnucklePanel {
  huntEvents[f.Id.Value]=value;
  }
  static void WorldHooks(){
+ Hook(typeof(CL_GameManager),"Die","OnDefeat");
  Hook(typeof(UT_FaceController),"StartHunt",null,"HuntSignal");
  Hook(typeof(UT_SPT_Spawner),"Start",null,"IndexSupply");
  hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"Supply"));
@@ -342,6 +341,7 @@ public partial class KnucklePanel {
  Hook(typeof(Item_Object),"OnPickup",null,"Picked");
  Hook(typeof(Item_Object),"OnPlaceInWorld",null,"Dropped");
  Hook(typeof(Inventory),"DropItemIntoWorld",null,"FromBag");
+ Hook(typeof(Item),"PlaceInWorld",null,"PlacedItem");
  
  Hook(typeof(UT_Spin),"Update",null,"Smooth");
  Hook(typeof(UT_ItemRecharger),"CanRecharge","Station");

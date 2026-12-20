@@ -1,6 +1,6 @@
 {
   "name": "WhiteKnukles_Multiplayer",
-  "version_number": "6.0.3",
+  "version_number": "6.0.4",
   "website_url": "https://github.com/tsukifumineko/WhiteKnukles-Multiplayer",
   "description": "Steam co-op with a shared campaign route, inventory drop syncing and optional OBJ mesh sharing. Requires BepInEx only.",
   "dependencies": [

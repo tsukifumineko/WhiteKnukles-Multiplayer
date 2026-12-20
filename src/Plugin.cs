@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using BepInEx;
 using UnityEngine;
 
-[BepInPlugin("tsukifumineko.whiteknukles.multiplayer","WhiteKnukles Multiplayer","6.0.3")]
+[BepInPlugin("tsukifumineko.whiteknukles.multiplayer","WhiteKnukles Multiplayer","6.0.4")]
 public sealed class MultiplayerPlugin:BaseUnityPlugin {
  void Awake(){gameObject.AddComponent<KnucklePanel>();}
 }
@@ -34,6 +34,7 @@ public partial class KnucklePanel {
   if(!active||string.IsNullOrEmpty(__0))return true;
   var path=(__instance.name+" "+__0).ToLowerInvariant();
   if(!path.Contains("gate")&&!path.Contains("hatch")&&!path.Contains("airlock")&&!path.Contains("silo"))return true;
+  if(!path.Contains("silo"))Reach(__instance.transform);
   if(!__0.EndsWith(":true",StringComparison.OrdinalIgnoreCase)){gates.Remove(__instance);return true;}
   if(!Waiting(__instance.transform.position))return true;
   gates[__instance]=__0;return false;

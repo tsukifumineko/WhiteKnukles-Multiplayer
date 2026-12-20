@@ -2,16 +2,20 @@
 
 **English** · [Русский](README.ru.md) · [Report a bug](https://github.com/tsukifumineko/WhiteKnukles-Multiplayer/issues)
 
-**6.0.3 · Standalone Steam co-op for White Knuckle**
+**6.0.4 · Standalone Steam co-op for White Knuckle**
 
 Open **Multiplayer** directly below **Play**. Invite friends, choose a climber and start a campaign together. The menu uses the game's own typefaces. Steam handles the lobby and peer connections. BepInEx is the only mod dependency.
 
 > **Experimental release.** Everyone must run the same version. Test a checkpoint together before a long climb and keep backups. Each player needs a local copy. Version 6 cannot connect to versions 4 or 5.
-## 6.0.3
+## 6.0.4
+
+All players need 6.0.4. The host shares positions of recognized ladders and stairs. **GEO MATCH** means all players report matching room, route, level seed and sampled static geometry. **WAIT GEO** also appears in different rooms. This check does not compare every object.
+
+After death, **Tab** cycles living teammates. Reaching a recognized gate revives fallen players there once per gate. Late spectators stay spectators. The host can select **Restart** while paused or press **F6** twice within five seconds for a fresh run. Unsaved progress is lost.
 
 All guests must select **Ready up** before the host can start or continue. Use **F7** to cycle between the top bar, player details and hidden mode. **ROUTE** identifies the initial room list. **GEO** samples large stationary colliders on entry. Compare GEO only in the same room. **CHECK GEO** can also appear when a door changes state.
 
-Install 6.0.3 on every PC and start a new campaign. Guests use the host’s initial room list. To hand over a world item, drop it from your backpack and let your teammate pick it up. Separate inventories and local item attributes still apply.
+Install 6.0.4 on every PC and start a new campaign. Guests use the host’s initial room list. To hand over a world item, drop it from your backpack and let your teammate pick it up. Separate inventories and local item attributes still apply.
 
 ### Add colors to an OBJ
 
@@ -44,7 +48,7 @@ Target game build **27525408** · Steam · Windows x64 or Proton
 2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept BepInExPack. Choose **Start modded**.
 3. For manual installation instead, install **BepInEx 5 x64** and copy only `plugins/KnucklePanel.dll` into `BepInEx/plugins/`. On Proton, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` if needed.
 
-Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.3**. Press **F8** from the main menu as a fallback.
+Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.4**. Press **F8** from the main menu as a fallback.
 
 ## Save and resume
 

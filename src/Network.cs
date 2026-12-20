@@ -9,7 +9,7 @@ using Debug=UnityEngine.Debug;
 
 public partial class KnucklePanel {
  const int Channel=27361;
- const string Protocol="WhiteKnukles.6.0.2.r3";
+ const string Protocol="WhiteKnukles.6.0.4.r4";
  static Lobby live;
  int attempt;
  bool listening;
@@ -65,7 +65,7 @@ public partial class KnucklePanel {
    if(create){
     if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||!lobby.SetData("wk_visibility",friends?"friends":"public")||
        !(friends?lobby.SetFriendsOnly():lobby.SetPublic())||!lobby.SetJoinable(true))throw new IOException("Failed to configure Steam lobby");
-   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need a compatible build (6.0.2 or 6.0.3)");
+   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.4");
    live=lobby;next=refresh=syncNext=0;status="";open=InMenu();
    SyncLobby(live);
   }catch(Exception e){
@@ -130,6 +130,7 @@ public partial class KnucklePanel {
    token=guid.ToByteArray();wireEpoch=epoch;
   }
   for(int n=early.Count;n>0;n--)early.Dequeue()();
+  RecoveryTick(now);if(token==null)return;
   HudTick(now);
   ModelTick(now);
   for(int i=0;i<64&&SteamNetworking.IsP2PPacketAvailable(Channel);i++){
@@ -139,11 +140,11 @@ public partial class KnucklePanel {
    if(allowed.Contains(p.SteamId.Value))Receive(p.SteamId.Value,p.Data);
   }
   foreach(var peer in peers.Values)peer.Move();
-  if(observer||allowed.Count==0||now<transmit)return;
+  if((observer&&!fallen)||allowed.Count==0||now<transmit)return;
   transmit=now+.05f;
   var player=ENT_Player.GetPlayer();if(player==null)return;
   using var stream=new MemoryStream(80);using var w=new BinaryWriter(stream);
-  w.Write(token);w.Write((byte)1);w.Write(++sequence);w.Write(player.IsDead());
+  w.Write(token);w.Write((byte)1);w.Write(++sequence);w.Write(fallen||player.IsDead());
   var t=player.transform;
   WriteVec(w,t.position);w.Write(t.eulerAngles.y);
   for(int i=0;i<2;i++){
@@ -188,6 +189,12 @@ public partial class KnucklePanel {
   if(token==null||bytes==null||bytes.Length<17||bytes.Length>90)return;
   for(int i=0;i<16;i++)if(bytes[i]!=token[i])return;
   using var stream=new MemoryStream(bytes,false);using var r=new BinaryReader(stream);stream.Position=17;
+  if(bytes[16]==7&&Master&&bytes.Length==33){
+   int gate=r.ReadInt32();var point=ReadVec(r);
+   if(peers.TryGetValue(sender,out var visitor)&&RunChecks.CanReach(visitor.dead,Time.unscaledTime-visitor.last,(point-visitor.target).sqrMagnitude))GatePulse(gate,visitor.target);
+   return;
+  }
+  if(bytes[16]==6&&bytes.Length==29&&sender==leaderId){var spawn=ReadVec(r);if(spawn.sqrMagnitude<1e14f)ReturnAt(spawn);return;}
   if(Master&&bytes[16]==4&&bytes.Length==17){
    if(sentState.Add(sender))SnapshotTo(sender);
    return;
@@ -248,12 +255,14 @@ public partial class KnucklePanel {
  }
  static void BindItem(Item_Object obj,int key){
   if(items.TryGetValue(key,out var old)&&!ReferenceEquals(old,null)&&old!=obj)itemKeys.Remove(old);
+  if(itemKeys.TryGetValue(obj,out var prior)&&prior!=key&&items.TryGetValue(prior,out var previous)&&previous==obj)items.Remove(prior);
   items[key]=obj;itemKeys[obj]=key;
 
   var name=obj.itemData?.prefabName;
   if(string.IsNullOrEmpty(name))return;
   kinds[key]=Kind(name);catalog[kinds[key]]=name;
  }
+ static void PlacedItem(Item __instance)=>FromBag(__instance);
  static void FromBag(Item __0){
   if(!active||observer||__0==null||!carried.TryGetValue(__0,out int key))return;
   var obj=__0.GetDropObject(false);
@@ -264,7 +273,9 @@ public partial class KnucklePanel {
   items.TryGetValue(key,out var item);
   if(item==null){
    // Resolve only types previously observed locally, never a path from a packet.
-   if(!kinds.TryGetValue(key,out var code)||!catalog.TryGetValue(code,out var name))return;
+   if(!kinds.TryGetValue(key,out var code))return;
+   if(!catalog.ContainsKey(code))HeldSource(code);
+   if(!catalog.TryGetValue(code,out var name))return;
    var prefab=CL_AssetManager.GetItemObjectPrefab(name);
    if(prefab==null)return;
    item=UnityEngine.Object.Instantiate(prefab,position,Quaternion.identity);
@@ -275,6 +286,7 @@ public partial class KnucklePanel {
   item.transform.SetParent(null,true);
   item.transform.position=position;
   item.gameObject.SetActive(true);
+  item.OnDrop();
   if(item.TryGetComponent<Rigidbody>(out var rb)){
    rb.position=position;
    if(!rb.isKinematic){rb.linearVelocity=Vector3.zero;rb.angularVelocity=Vector3.zero;rb.WakeUp();}
@@ -300,10 +312,16 @@ public partial class KnucklePanel {
   }
  }
  static bool PickupAllowed(Item_Object __instance){
-  return !observer&&(!active||!itemKeys.TryGetValue(__instance,out int key)||!ownersByItem.ContainsKey(key));
+  if(!active)return true;
+  ulong holder=0;
+  bool claimed=itemKeys.TryGetValue(__instance,out int key)&&ownersByItem.TryGetValue(key,out holder);
+  return RunChecks.CanTake(observer,claimed,holder,SteamClient.SteamId.Value);
  }
  static void Picked(Item_Object __instance){
   if(!active||observer)return;
+  if(__instance.itemData!=null&&carried.TryGetValue(__instance.itemData,out int carriedKey)){
+   BindItem(__instance,carriedKey);return;
+  }
   RegisterItem(__instance);
   if(!itemKeys.TryGetValue(__instance,out var key)||!heldHere.Add(key))return;
   if(__instance.itemData!=null)carried[__instance.itemData]=key;

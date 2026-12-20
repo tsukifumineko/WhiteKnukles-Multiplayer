@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
- <ItemGroup><Compile Include="../src/Model*.cs;../src/Route.cs;../src/ReadyGate.cs"/></ItemGroup>
+ <ItemGroup><Compile Include="../src/Model*.cs;../src/Route.cs;../src/ReadyGate.cs;../src/RunChecks.cs"/></ItemGroup>
 </Project>

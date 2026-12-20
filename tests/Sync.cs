@@ -54,6 +54,14 @@ public partial class KnucklePanel {
  static void Hook(Type t,string n,string a,string b=null){}
  static void Check(bool ok){if(!ok)throw new Exception("Test failed "+syncText);}
  static void Main(){
+  Check(RunChecks.SameGeometry(true,"a","01","12345678","a","01","12345678"));
+  Check(!RunChecks.SameGeometry(true,"a","01","12345678","a","02","12345678"));
+  Check(!RunChecks.SameGeometry(true,"a","01","12345678","a","01","12345679"));
+  Check(!RunChecks.SameGeometry(true,"a","01","--","a","01","--"));
+  Check(!RunChecks.SameGeometry(false,"a","01","12345678","a","01","12345678"));
+  Check(RunChecks.CanReach(false,.2f,15)&&!RunChecks.CanReach(true,.2f,15)&&!RunChecks.CanReach(false,6,1)&&!RunChecks.CanReach(false,.1f,20));
+  Check(RunChecks.CanTake(false,true,1,1)&&!RunChecks.CanTake(false,true,1,2)&&!RunChecks.CanTake(true,false,0,1));
+  System.Console.WriteLine("Geometry, gate distance, stale/dead peers and inventory ownership OK");
   var team=new ulong[]{11,12,13};
   Check(!ReadyGate.Allows(11,3,team,x=>x==12));
   Check(ReadyGate.Allows(11,3,team,x=>x!=11));
