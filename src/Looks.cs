@@ -17,6 +17,19 @@ public partial class KnucklePanel{
    root.AddComponent<ClimberView>().Init(id,nick,body,left,right,tag);
   }catch(Exception e){Debug.LogException(e);}
  }
+ System.Threading.Tasks.Task<byte[]> baking;
+ string modelPath;
+ void FinishImport(){
+  if(baking==null||!baking.IsCompleted)return;
+  var task=baking;baking=null;
+  try{
+   var data=task.GetAwaiter().GetResult();
+   Looks.SaveModel(modelPath,data);
+   modelPage=Looks.files.Keys.ToList().IndexOf(Looks.choice)/4;
+   if(wardrobe)Preview();
+   status="Ready   /   "+(data.Length/27)+" triangles";
+  }catch(Exception e){status=e is FormatException?"Invalid geometry or too many faces":"Cannot import. Check access and the 128 MB limit.";Debug.LogWarning("[Climber] Import: "+e.Message);}
+ }
  bool wardrobe;string source="";int modelPage;
  GameObject dummy; Camera booth; RenderTexture portrait;
  void DropPreview(){
@@ -62,19 +75,23 @@ public partial class KnucklePanel{
   if(Btn(28,320,45,33,"‹",0,modelPage>0))modelPage--;
   Text(78,320,90,33,(modelPage+1)+" / "+(max+1),15,dim,true,1);
   if(Btn(172,320,45,33,"›",0,modelPage<max))modelPage++;
-  if(Btn(414,320,198,33,Looks.show?"Names on":"Names off")){Looks.show=!Looks.show;PlayerPrefs.SetInt("wk.showNames",Looks.show?1:0);PlayerPrefs.Save();}
   if(Btn(230,320,172,33,"Refresh")){Looks.Scan();status="BepInEx/plugins/Models";}
-  Text(28,359,584,32,"Local path to an .obj file",16,dim);
+  Text(28,359,584,32,"OBJ path   /   up to 128 MB",16,dim);
   Fill(28,392,584,42,black);GUI.SetNextControlName("path");
   source=GUI.TextField(new Rect(28,392,584,42),source,1024,edit);
   if(Btn(28,445,185,43,"Paste path"))source=GUIUtility.systemCopyBuffer??"";
-  if(Btn(225,445,387,43,"IMPORT OBJ",1)){
-   try{Looks.Import(source);Preview();modelPage=(Looks.files.Count-1)/4;status="Model added. Share the same OBJ with your friends.";source="";}
-   catch(Exception e){status=e is FormatException?"Invalid OBJ. Include vertices and faces.":"Check the file path and size (4 MB max).";Debug.LogWarning(e.Message);}
+  if(Btn(225,445,387,43,baking==null?"IMPORT OBJ":"OPTIMIZING…",1,baking==null)){
+   modelPath=Looks.NormalizePath(source);var input=modelPath;
+   if(!input.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)){status="Paste the full path to an OBJ file";return;}
+   if(!File.Exists(input)){status="OBJ not found. Check the path and file access.";return;}
+   Func<float,float,int> sample;
+   try{sample=Looks.LoadColors(input);}catch{status="Check the PNG file (2048 x 2048 max).";return;}
+   baking=System.Threading.Tasks.Task.Run(()=>ModelCodec.Bake(input,sample));status="Preparing model…";source="";
   }
  }
 }
 static class Looks{
+ public static bool share;
  public static bool show=PlayerPrefs.GetInt("wk.showNames",1)!=0;
  public static string choice="rust";public static readonly Dictionary<string,string> files=new Dictionary<string,string>();
  static string Root=>Path.Combine(Path.GetDirectoryName(typeof(Looks).Assembly.Location),"Models");
@@ -85,7 +102,7 @@ static class Looks{
  public static void Scan(){
   files.Clear();foreach(var k in new[]{"rust","ice","hazard"})files[k]="";
   try{
-   if(Directory.Exists(Root))foreach(var path in Directory.EnumerateFiles(Root).Where(p=>p.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)).OrderBy(x=>x).Take(100)){
+   if(Directory.Exists(Root))foreach(var path in Directory.EnumerateFiles(Root).Where(p=>p.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".wkmesh",StringComparison.OrdinalIgnoreCase)).OrderBy(x=>x).Take(100)){
     if(new FileInfo(path).Length<=4194304)files[Key(path)]=path;
    }
    if(File.Exists(pref)){var s=File.ReadAllText(pref).Trim();if(files.ContainsKey(s))choice=s;}
@@ -97,23 +114,40 @@ static class Looks{
   return "obj"+hash.ToString("x8");
  }
  public static void Select(string key){
-  if(key.StartsWith("obj"))Object.Destroy(Shape.Obj(files[key]));
+  if(key.StartsWith("obj")&&!ModelCodec.Valid(Geometry(files[key])))throw new FormatException();
+  if(choice!=key)share=false;
   Directory.CreateDirectory(Root);File.WriteAllText(pref,key);choice=key;sent=null;
  }
- public static void Import(string path){
+ public static string NormalizePath(string path){
   path=path.Trim().Trim('"','\'');
   if(path.StartsWith("file://"))path=Uri.UnescapeDataString(path.Substring(7));
   if(path.StartsWith("/")&&Path.DirectorySeparatorChar=='\\')path="Z:"+path;
-  if(!path.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>4194304)throw new IOException();
-  Object.Destroy(Shape.Obj(path));
-  Directory.CreateDirectory(Root);var k=Key(path);
-  if(!files.ContainsKey(k)){
-   if(files.Count>=104)throw new IOException();
-   string dest=Path.Combine(Root,Path.GetFileName(path));
-   if(File.Exists(dest))dest=Path.Combine(Root,k+".obj");
-   File.Copy(path,dest,false);files[k]=dest;
-  }
-  Select(k);
+  return path;
+ }
+ public static Func<float,float,int> LoadColors(string path){
+  string file=Path.ChangeExtension(path,".png");
+  if(!File.Exists(file))return null;
+  if(new FileInfo(file).Length>16777216)throw new IOException();
+  byte[] bytes=File.ReadAllBytes(file);
+  int Dim(int i)=>bytes[i]<<24|bytes[i+1]<<16|bytes[i+2]<<8|bytes[i+3];
+  if(bytes.Length<33||Dim(0)!=unchecked((int)0x89504E47)||Dim(4)!=0x0d0a1a0a||Dim(12)!=0x49484452||Dim(16)<1||Dim(20)<1||Dim(16)>2048||Dim(20)>2048)throw new FormatException();
+  var tex=new Texture2D(2,2,TextureFormat.RGBA32,false,true);
+  try{
+   if(!ImageConversion.LoadImage(tex,bytes))throw new FormatException();
+   int width=tex.width,height=tex.height;
+   var pixels=tex.GetPixels32();
+   int At(float x,int n){if(x<0||x>1)x-=(float)Math.Floor(x);return Math.Min(n-1,(int)(x*n));}
+   return (u,v)=>{var c=pixels[At(v,height)*width+At(u,width)];return c.r<<16|c.g<<8|c.b;};
+  }finally{Object.Destroy(tex);}
+ }
+ public static byte[] Geometry(string path)=>path.EndsWith(".wkmesh",StringComparison.OrdinalIgnoreCase)?File.ReadAllBytes(path):ModelCodec.Bake(path,LoadColors(path));
+ public static void SaveModel(string path,byte[] data){
+  if(!ModelCodec.Valid(data)||files.Count>=103)throw new FormatException();
+  Directory.CreateDirectory(Root);
+  var dest=Path.Combine(Root,Path.GetFileNameWithoutExtension(path)+".wkmesh");
+  if(File.Exists(dest)&&!File.ReadAllBytes(dest).SequenceEqual(data))dest=Path.Combine(Root,Guid.NewGuid().ToString("N")+".wkmesh");
+  if(!File.Exists(dest))File.WriteAllBytes(dest,data);
+  string k=Key(dest);files[k]=dest;Select(k);
  }
  const BindingFlags all=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
  public static object Field(object obj,string field)=>obj?.GetType().GetField(field,all)?.GetValue(obj);
@@ -169,28 +203,16 @@ class Shape{
   if(v.Count<3)throw new FormatException();
   var mesh=new Mesh();mesh.SetVertices(v);mesh.SetColors(c);mesh.SetTriangles(t,0);mesh.RecalculateNormals();mesh.RecalculateBounds();return mesh;
  }
- public static Mesh Obj(string file){
-  if(new FileInfo(file).Length>4194304)throw new FormatException();
-  var shape=new Shape();var vs=new List<Vector3>();var cs=new List<Color>();
-  float Num(string s){float x=float.Parse(s,CultureInfo.InvariantCulture);if(float.IsNaN(x)||Math.Abs(x)>100000)throw new FormatException();return x;}
-  foreach(string line in File.ReadLines(file)){
-   if(line.Length>16384)throw new FormatException();
-   var f=line.Split('#')[0].Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-   if(f.Length<4)continue;
-   if(f[0]=="v"){
-    if(vs.Count>=65000)throw new FormatException();
-    vs.Add(new Vector3(Num(f[1]),Num(f[2]),Num(f[3])));
-    var col=Ink(0xDBAD80);if(f.Length>=7){col=new Color(Num(f[4]),Num(f[5]),Num(f[6]));if(col.maxColorComponent>1)col/=255f;}cs.Add(col);
-   }else if(f[0]=="f"){
-    int Index(int j){int i=int.Parse(f[j].Split('/')[0]);i=i<0?vs.Count+i:i-1;if(i<0||i>=vs.Count)throw new FormatException();return i;}
-    int a=Index(1);for(int j=2;j<f.Length-1;j++){int b=Index(j),d=Index(j+1);shape.Face(vs[a],vs[b],vs[d],cs[a],cs[b],cs[d]);}
-   }
+ public static Mesh Obj(byte[] data){
+  if(!ModelCodec.Valid(data))throw new FormatException();
+  using var reader=new BinaryReader(new MemoryStream(data,false));
+  var shape=new Shape();
+  Vector3 Point()=>new Vector3(reader.ReadInt16(),reader.ReadInt16(),reader.ReadInt16())/16000f;
+  Color Tint()=>new Color32(reader.ReadByte(),reader.ReadByte(),reader.ReadByte(),255);
+  for(int i=0;i<data.Length;i+=27){
+   var a=Point();var ca=Tint();var b=Point();var cb=Tint();var c=Point();var cc=Tint();
+   shape.Face(a,b,c,ca,cb,cc);
   }
-  if(shape.v.Count==0)throw new FormatException();
-  Bounds bounds=new Bounds(shape.v[0],Vector3.zero);foreach(var pos in shape.v)bounds.Encapsulate(pos);
-  if(bounds.size.y<.0001f)throw new FormatException();
-  float scale=Mathf.Min(1.8f/bounds.size.y,2f/Mathf.Max(bounds.size.x,bounds.size.z,.001f));
-  for(int i=0;i<shape.v.Count;i++)shape.v[i]=(shape.v[i]-bounds.center)*scale;
   return shape.Finish();
  }
  public static int Suit(string k)=>k=="ice"?0x458AA5:k=="hazard"?0xF5C13D:0xED572B;
@@ -401,10 +423,10 @@ class ClimberView:MonoBehaviour{
   Clear();if(ink==null)ink=MakeInk();
   rig=new GameObject("WK_Climber");rig.transform.SetParent(transform,false);
   var parts=raw.Split('|');var model=parts[0];
-  if(!Looks.files.ContainsKey(model))model="rust";
+  var shared=KnucklePanel.Avatar(peer);if(shared==null&&!Looks.files.ContainsKey(model))model="rust";
   bool custom=false;
   try{
-   if(model.StartsWith("obj")){Part("Body mesh",Shape.Obj(Looks.files[model]));custom=true;}
+   if(model.StartsWith("obj")){Part("Body mesh",Shape.Obj(shared??Looks.Geometry(Looks.files[model])));custom=true;}
   }catch(Exception e){Debug.LogWarning("[Climber] Model: "+e.Message);}
   if(!custom)Part("Climber",Shape.Body(model));
   for(int i=0;i<2;i++){
@@ -432,7 +454,7 @@ class ClimberView:MonoBehaviour{
    sample=Time.unscaledTime+.8f;
    try{
     string raw=peer==0?Looks.choice+"|"+Looks.Hand(0)+"|"+Looks.Hand(1):Looks.Read(peer);
-    if(appearance!=raw){Rebuild(raw);appearance=raw;}
+    var stamp=raw+(KnucklePanel.Avatar(peer)!=null?"#ready":"");if(appearance!=stamp){Rebuild(raw);appearance=stamp;}
     if(peer!=0&&SteamClient.IsValid){string n=new Friend((SteamId)peer).Name;if(!string.IsNullOrWhiteSpace(n))nickname=n;}
    }catch(Exception e){Debug.LogWarning("[Climber] "+e.Message);sample+=4;}
   }

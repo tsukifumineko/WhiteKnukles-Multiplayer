@@ -9,7 +9,7 @@ using Debug=UnityEngine.Debug;
 
 public partial class KnucklePanel {
  const int Channel=27361;
- const string Protocol="WhiteKnukles.6.0.1";
+ const string Protocol="WhiteKnukles.6.0.2.r2";
  static Lobby live;
  int attempt;
  bool listening;
@@ -62,9 +62,9 @@ public partial class KnucklePanel {
    var lobby=result.Value;
    if(ticket!=attempt){if(lobby.Id.Value!=live.Id.Value)lobby.Leave();return;}
    if(create){
-    if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||
+    if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||!lobby.SetData("wk_visibility",friends?"friends":"public")||
        !(friends?lobby.SetFriendsOnly():lobby.SetPublic())||!lobby.SetJoinable(true))throw new IOException("Failed to configure Steam lobby");
-   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.1");
+   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.2");
    live=lobby;next=refresh=syncNext=0;status="";open=InMenu();
    SyncLobby(live);
   }catch(Exception e){
@@ -89,13 +89,14 @@ public partial class KnucklePanel {
    foreach(var id in allowed)SteamNetworking.CloseP2PSessionWithUser((SteamId)id);
    if(live.Id.Value!=0)live.Leave();
   }
-  live=default;allowed.Clear();tracked=0;next=0;Disconnect();ClearWire();
+  Looks.share=false;live=default;allowed.Clear();tracked=0;next=0;Disconnect();ClearWire();
  }
  void OnApplicationQuit(){
   if(listening){SteamFriends.OnGameLobbyJoinRequested-=Invited;SteamNetworking.OnP2PSessionRequest-=Requested;}
   ExitLobby();
  }
  static void ClearWire(){
+  ClearModels();
   foreach(var id in peers.Keys.ToArray())RemovePeer(id);
   wireEpoch="";token=null;requestedState=false;sentState.Clear();
  }
@@ -115,6 +116,7 @@ public partial class KnucklePanel {
    var ids=new HashSet<ulong>(live.Members.Select(f=>f.Id.Value));
    if(!ids.Remove(SteamClient.SteamId.Value)){ExitLobby();return;}
    foreach(var id in allowed.Except(ids).ToArray()){
+    progress.Remove(id);receiving.Remove(id);avatars.Remove(id);
     sentState.Remove(id);RemovePeer(id);SteamNetworking.CloseP2PSessionWithUser((SteamId)id);
    }
    allowed.Clear();allowed.UnionWith(ids);
@@ -126,6 +128,9 @@ public partial class KnucklePanel {
    if(!Guid.TryParseExact(epoch,"N",out var guid))return;
    token=guid.ToByteArray();wireEpoch=epoch;
   }
+  for(int n=early.Count;n>0;n--)early.Dequeue()();
+  HudTick(now);
+  ModelTick(now);
   for(int i=0;i<64&&SteamNetworking.IsP2PPacketAvailable(Channel);i++){
    var msg=SteamNetworking.ReadP2PPacket(Channel);
    if(!msg.HasValue)break;
@@ -185,11 +190,14 @@ public partial class KnucklePanel {
    var query=token.Concat(new byte[]{4}).ToArray();
    requestedState=SteamNetworking.SendP2PPacket((SteamId)sender,query,query.Length,Channel,P2PSend.Reliable);
   }
-  if(bytes[16]==3&&bytes.Length==42){
-   var key=r.ReadInt32();var who=r.ReadUInt64();bool taken=r.ReadBoolean();var point=ReadVec(r);
+  if(bytes[16]==3&&bytes.Length==46){
+   var key=r.ReadInt32();var who=r.ReadUInt64();bool taken=r.ReadBoolean();var point=ReadVec(r);int kind=r.ReadInt32();
    if(!(point.sqrMagnitude<1e14f))return;
-   if(Master&&sender==who)AcceptItem(key,sender,taken,point);
-   else if(sender==leaderId)ApplyItem(key,who,taken,point);
+   if(Master&&sender==who){if(kinds.TryGetValue(key,out var local)&&kind==local)AcceptItem(key,sender,taken,point);}
+   else if(sender==leaderId){
+    if(kinds.TryGetValue(key,out var expected)&&expected!=kind)return;
+    kinds[key]=kind;ApplyItem(key,who,taken,point);
+   }
    return;
   }
   if(bytes[16]==2&&sender==leaderId&&bytes.Length==21){
@@ -207,7 +215,48 @@ public partial class KnucklePanel {
   peer.body.gameObject.SetActive(!dead);
   if((peer.body.position-pos).sqrMagnitude>9){peer.body.position=pos;peer.left.position=left;peer.right.position=right;}
  }
- // Map only world objects registered on this client. No remote prefab loading.
+ // Network IDs survive disposal of the physical object while in a backpack.
+ static readonly Queue<Action> early=new Queue<Action>();
+ static readonly Dictionary<Item,int> carried=new Dictionary<Item,int>();
+ static readonly Dictionary<int,int> kinds=new Dictionary<int,int>();
+ static readonly Dictionary<int,string> catalog=new Dictionary<int,string>();
+ static readonly HashSet<int> pendingDrop=new HashSet<int>();
+ static int Kind(string value){
+  unchecked{int k=5381;foreach(char c in value)k=k*33+c;return k;}
+ }
+ static void BindItem(Item_Object obj,int key){
+  if(items.TryGetValue(key,out var old)&&!ReferenceEquals(old,null)&&old!=obj)itemKeys.Remove(old);
+  items[key]=obj;itemKeys[obj]=key;
+  var name=obj.itemData?.prefabName;
+  if(string.IsNullOrEmpty(name))return;
+  kinds[key]=Kind(name);catalog[kinds[key]]=name;
+ }
+ static void FromBag(Item __0){
+  if(!active||observer||__0==null||!carried.TryGetValue(__0,out int key))return;
+  var obj=__0.GetDropObject(false);
+  if(obj==null)return;
+  BindItem(obj,key);Dropped(obj);
+ }
+ static void ShowDrop(int key,Vector3 position){
+  items.TryGetValue(key,out var item);
+  if(item==null){
+   // Resolve only types previously observed locally, never a path from a packet.
+   if(!kinds.TryGetValue(key,out var code)||!catalog.TryGetValue(code,out var name))return;
+   var prefab=CL_AssetManager.GetItemObjectPrefab(name);
+   if(prefab==null)return;
+   item=UnityEngine.Object.Instantiate(prefab,position,Quaternion.identity);
+   BindItem(item,key);
+  }
+  hidden.Remove(key);
+  if(item.TryGetComponent<UT_SoftParent>(out var parent)){parent.ClearParent();parent.enabled=false;}
+  item.transform.SetParent(null,true);
+  item.transform.position=position;
+  item.gameObject.SetActive(true);
+  if(item.TryGetComponent<Rigidbody>(out var rb)){
+   rb.position=position;
+   if(!rb.isKinematic){rb.linearVelocity=Vector3.zero;rb.angularVelocity=Vector3.zero;rb.WakeUp();}
+  }
+ }
  static readonly Dictionary<int,Item_Object> items=new Dictionary<int,Item_Object>();
  static readonly Dictionary<Item_Object,int> itemKeys=new Dictionary<Item_Object,int>();
  static readonly Dictionary<int,ulong> ownersByItem=new Dictionary<int,ulong>();
@@ -216,9 +265,13 @@ public partial class KnucklePanel {
  static void RegisterItem(Item_Object __instance){
   if(!active||__instance==null||itemKeys.ContainsKey(__instance))return;
   var key=WorldKey(__instance.transform,true);
-  if(items.TryGetValue(key,out var existing)&&existing!=null)return;
-  items[key]=__instance;itemKeys[__instance]=key;
-  if(drops.TryGetValue(key,out var point))__instance.transform.position=point;
+  if(items.TryGetValue(key,out var existing)&&existing!=null){
+   if(drops.ContainsKey(key)){__instance.gameObject.SetActive(false);return;}
+   int ordinal=0,baseKey=key;
+   do{key=unchecked(baseKey*397+ ++ordinal);}while(items.TryGetValue(key,out existing)&&existing!=null);
+  }
+  BindItem(__instance,key);
+  if(drops.TryGetValue(key,out var point))ShowDrop(key,point);
   if(ownersByItem.ContainsKey(key)&&__instance.gameObject.activeSelf){
    hidden.Add(key);__instance.gameObject.SetActive(false);
   }
@@ -227,25 +280,32 @@ public partial class KnucklePanel {
   return !observer&&(!active||!itemKeys.TryGetValue(__instance,out int key)||!ownersByItem.ContainsKey(key));
  }
  static void Picked(Item_Object __instance){
-  if(!active||observer||token==null||!itemKeys.TryGetValue(__instance,out var key))return;
-  heldHere.Add(key);LocalItem(key,true,Vector3.zero);
+  if(!active||observer)return;
+  RegisterItem(__instance);
+  if(!itemKeys.TryGetValue(__instance,out var key)||!heldHere.Add(key))return;
+  if(__instance.itemData!=null)carried[__instance.itemData]=key;
+  LocalItem(key,true,__instance.transform.position);
  }
  static void Dropped(Item_Object __instance){
-  if(!active||observer||token==null||!itemKeys.TryGetValue(__instance,out var key)||!heldHere.Contains(key))return;
-  driver.StartCoroutine(SendDrop(__instance,key,wireEpoch));
+  if(!active||observer||!itemKeys.TryGetValue(__instance,out var key)||!heldHere.Contains(key))return;
+  if(pendingDrop.Add(key))driver.StartCoroutine(SendDrop(__instance,key,epoch));
  }
  static System.Collections.IEnumerator SendDrop(Item_Object obj,int key,string run){
   yield return null;
-  if(obj==null||run!=wireEpoch||!active||!heldHere.Remove(key))yield break;
+  if(run!=epoch||!active)yield break;
+  pendingDrop.Remove(key);
+  if(obj==null||!obj.gameObject.activeInHierarchy||!heldHere.Remove(key))yield break;
+  if(obj.itemData!=null)carried.Remove(obj.itemData);
   LocalItem(key,false,obj.transform.position);
  }
  static KnucklePanel driver;
  static byte[] ItemPacket(int key,ulong who,bool taken,Vector3 position){
   using var m=new MemoryStream();using var w=new BinaryWriter(m);
-  w.Write(token);w.Write((byte)3);w.Write(key);w.Write(who);w.Write(taken);WriteVec(w,position);
+  w.Write(token);w.Write((byte)3);w.Write(key);w.Write(who);w.Write(taken);WriteVec(w,position);w.Write(kinds.TryGetValue(key,out var kind)?kind:0);
   return m.ToArray();
  }
  static void LocalItem(int key,bool taken,Vector3 position){
+  if(token==null||wireEpoch!=epoch){if(early.Count<128)early.Enqueue(()=>LocalItem(key,taken,position));return;}
   var me=SteamClient.SteamId.Value;
   if(Master)AcceptItem(key,me,taken,position);
   else{
@@ -254,7 +314,8 @@ public partial class KnucklePanel {
   }
  }
  static void AcceptItem(int key,ulong who,bool taken,Vector3 position){
-  if(!items.TryGetValue(key,out var item)||item==null)return;
+  items.TryGetValue(key,out var item);
+  if(taken&&item==null&&(who!=leaderId||!kinds.ContainsKey(key)))return;
   if(ownersByItem.TryGetValue(key,out var owner)){if(taken||owner!=who)return;}
   else if(!taken)return;
   if(who!=leaderId){
@@ -266,16 +327,16 @@ public partial class KnucklePanel {
  }
  static void ApplyItem(int key,ulong who,bool taken,Vector3 position){
   if(taken){ownersByItem[key]=who;drops.Remove(key);}else{ownersByItem.Remove(key);drops[key]=position;}
-  if(!items.TryGetValue(key,out var item)||item==null||who==SteamClient.SteamId.Value||heldHere.Contains(key))return;
+  if(who==SteamClient.SteamId.Value||heldHere.Contains(key))return;
+  if(!taken){try{ShowDrop(key,position);}catch(Exception e){Debug.LogWarning(e.Message);}return;}
+  if(!items.TryGetValue(key,out var item)||item==null)return;
   if(taken){
    if(item.gameObject.activeSelf){hidden.Add(key);item.gameObject.SetActive(false);}
-  }else{
-   item.transform.position=position;
-   if(hidden.Remove(key))item.gameObject.SetActive(true);
   }
  }
  static void ResetItems(){
   foreach(var k in hidden)if(items.TryGetValue(k,out var item)&&item!=null)item.gameObject.SetActive(true);
+  early.Clear();carried.Clear();kinds.Clear();catalog.Clear();pendingDrop.Clear();
   drops.Clear();pendingBoxes.Clear();hidden.Clear();heldHere.Clear();ownersByItem.Clear();items.Clear();itemKeys.Clear();
  }
 }

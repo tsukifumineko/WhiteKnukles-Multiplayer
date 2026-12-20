@@ -68,8 +68,10 @@ public partial class KnucklePanel {
  var d=resuming?Read(latest,l.Owner.Id.Value):null;
  if(resuming&&(d==null||l.Members.Any(x=>x.Id.Value!=l.Owner.Id.Value&&l.GetMemberData(x,"wk_has4")!=latest))){
  status="Every player needs a copy of this save";starting=false;return false;}
+ if(!CheckRoster(l,out var roster)){
+ canStart=false;status="Waiting for everyone to ready up";starting=false;return false;}
  var run=Guid.NewGuid().ToString("N");
- if(!l.SetData("wk_run6",run+":"+(d?.token??"")+":"+string.Join(",",l.Members.Select(x=>x.Id.Value.ToString())))){status="Steam unavailable";starting=false;return false;}
+ if(!l.SetData("wk_run6",run+":"+(d?.token??"")+":"+string.Join(",",roster.Select(x=>x.ToString())))){status="Steam unavailable";starting=false;return false;}
  ResetWorld();epoch=run;active=true;Prepare(d);
  runSeed=d?.state.worldSeed??UnityEngine.Random.Range(1,99999999);
  UseSeed(runSeed);return true;
@@ -82,7 +84,8 @@ public partial class KnucklePanel {
  bool watch=!parts[2].Split(',').Contains(SteamClient.SteamId.Value.ToString())||played==parts[0];
  var d=Read(parts[1],leaderId);
  if(!watch&&parts[1]!=""&&(d==null||d.state.worldSeed!=seed)){syncText="Local save missing";return false;}
- ResetWorld();played=epoch=parts[0];active=true;observer=watch;Prepare(watch?null:d);return true;
+ syncText="Waiting for host map…";var map=ReadRoute(parts[0],seed);if(map==null)return false;
+ ResetWorld();incoming=map;played=epoch=parts[0];active=true;observer=watch;Prepare(watch?null:d);return true;
  }
  static void Maintain(Lobby l,ulong owner,float now){
  session=l;
@@ -137,9 +140,10 @@ public partial class KnucklePanel {
  Hook(typeof(M_Level),"Initialize","LevelTrace");
  Hook(typeof(UT_RandomTransform),"Randomize","RandomStart","RandomEnd");
  hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"RandomStart"),new HarmonyMethod(typeof(KnucklePanel),"RandomEnd"));
+ RouteHooks();
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 6 ready");
+ Debug.Log("[KnucklePanel] Coop 6.0.2 ready (route HUD, ready gate)");
  }
  public class DiskHUD:MonoBehaviour{
  Transform focus;float nextFind;
@@ -166,8 +170,8 @@ public partial class KnucklePanel {
  }
  void OnGUI(){
  if(soloOffer)GUI.Box(new UnityEngine.Rect(Screen.width/2-330,80,660,34),"F9    Leave solo without saving and join the host");
- if(observer&&active)GUI.Box(new UnityEngine.Rect(Screen.width/2-160,80,320,34),"SPECTATING   /   STEAM");
- if(Time.realtimeSinceStartup<until)GUI.Box(new UnityEngine.Rect(Screen.width/2-195,32,390,34),notice);}
+ if(observer&&active)GUI.Box(new UnityEngine.Rect(Screen.width/2-160,Screen.height-90,320,34),"SPECTATING   /   STEAM");
+ if(Time.realtimeSinceStartup<until)GUI.Box(new UnityEngine.Rect(Screen.width/2-195,Screen.height-135,390,34),notice);}
  }
  static Dictionary<int,int> used=new Dictionary<int,int>();
  static Dictionary<int,UT_ItemRecharger> stations=new Dictionary<int,UT_ItemRecharger>();
@@ -193,6 +197,7 @@ public partial class KnucklePanel {
  if(a.Length==2&&int.TryParse(a[0],out int k)&&int.TryParse(a[1],out int count)&&count>=0)used[k]=count;
  }}
  static void ResetWorld(){
+ ClearRoute();
  ResetItems();
  used.Clear();stations.Clear();keys.Clear();spins.Clear();grants.Clear();beasts.Clear();hits.Clear();
  recoverUntil=0;huntEvents.Clear();supplies.Clear();opened.Clear();holders.Clear();grabbing=owners="";
@@ -336,6 +341,7 @@ public partial class KnucklePanel {
  Hook(typeof(Item_Object),"Start",null,"RegisterItem");
  Hook(typeof(Item_Object),"OnPickup",null,"Picked");
  Hook(typeof(Item_Object),"OnPlaceInWorld",null,"Dropped");
+ Hook(typeof(Inventory),"DropItemIntoWorld",null,"FromBag");
  
  Hook(typeof(UT_Spin),"Update",null,"Smooth");
  Hook(typeof(UT_ItemRecharger),"CanRecharge","Station");

@@ -1,8 +1,8 @@
 {
   "name": "WhiteKnukles_Multiplayer",
-  "version_number": "6.0.1",
+  "version_number": "6.0.2",
   "website_url": "https://github.com/tsukifumineko/WhiteKnukles-Multiplayer",
-  "description": "Standalone Steam co-op for White Knuckle. Multiplayer below Play, lobby invites, custom climbers and experimental disk checkpoints. Requires BepInEx only.",
+  "description": "Steam co-op with a shared campaign route, inventory drop syncing and optional OBJ mesh sharing. Requires BepInEx only.",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2305"
   ]

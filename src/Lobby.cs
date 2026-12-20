@@ -11,7 +11,7 @@ using System.Reflection;
 public partial class KnucklePanel:MonoBehaviour{
  bool owner,starting;
  public static bool IsLocalNumber(ulong id){return id>76500000000000000UL&&id<=76500000000000000UL+int.MaxValue;}
- const string SyncKey="wk_campaign_v601";
+ const string SyncKey="wk_campaign_v602";
  static float syncNext,seenAt,loadingUntil;
  static string seen="",published="",syncText="";
  static ulong tracked;
@@ -57,6 +57,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(published!=""&&InMenu()&&lobby.DeleteData(SyncKey))published="";
  return false;
  }
+ PublishRoute();if(!routeReady)return false;
  var cfg=SettingsManager.settings;
  string v=leader+":"+roomId+":"+runSeed+":"+(cfg.g_iron?"1":"0")+":"+(cfg.g_hard?"1":"0");
  if(v!=published&&lobby.SetData(SyncKey,v)){
@@ -71,10 +72,10 @@ public partial class KnucklePanel:MonoBehaviour{
  if(!ReadRun(data,leader,roomId,out var seed,out var iron,out var hard)){seen=syncText="";return false;}
  if(seen!=data){seen=data;seenAt=now;syncText="Syncing world…";return false;}
  if(now-seenAt<3)return false;
- if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6.0.1";return false;}
+ if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6.0.2";return false;}
  syncText="Loading campaign…";
  if(LoadCampaign("GM_Campaign",seed,iron,hard))return true;
- syncText="Campaign not found. Check your game version.";
+ if(syncText=="Loading campaign…")syncText="Campaign not found. Check your game version.";
  }catch(Exception e){syncText="Sync failed. Retrying in 3 seconds.";syncNext=now+3;Debug.LogException(e);}
  return false;
  }
@@ -89,6 +90,16 @@ public partial class KnucklePanel:MonoBehaviour{
  if(gm!=null&&CL_GameManager.gamemode!=null)gm.SetGamemode(mode);
  else CL_GameManager.gamemode=mode;
  }
+ bool canStart;
+ int readyGuests;
+ static string CurrentRound(Lobby l)=>ReadyGate.Round(l.Id.Value,l.Owner.Id.Value,l.GetData("wk_run6"));
+ static bool CheckRoster(Lobby l,out ulong[] ids){
+  ulong host=l.Owner.Id.Value;
+  string round=CurrentRound(l);
+  ids=l.Members.Select(f=>f.Id.Value).ToArray();
+  return round!=""&&host==SteamClient.SteamId.Value&&ReadyGate.Allows(host,l.MemberCount,ids,
+   who=>l.GetMemberData(new Friend((SteamId)who),ReadyGate.Key)==round);
+ }
  void StartRun(){
  if(!InMenu()||!starting)return;
  try{
@@ -96,7 +107,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(lobby.Id.Value!=id||id==0||lobby.Owner.Id.Value!=SteamClient.SteamId.Value){status="Only the host can start the game.";starting=false;open=InMenu();return;}
  var mode=Campaign();
  if(mode==null){status="Open Play and return to unlock Campaign.";starting=false;open=InMenu();return;}
- if(!Begin(lobby))return;
+ if(!Begin(lobby)){open=true;next=0;return;}
  ClosePanel();
  CL_GameManager.gamemode=mode;
  Debug.Log("[KnucklePanel] Host starting campaign");
@@ -128,7 +139,7 @@ public partial class KnucklePanel:MonoBehaviour{
  void SwitchScene(UnityEngine.SceneManagement.Scene before,UnityEngine.SceneManagement.Scene after){FreeFonts();menuRetry=0;ClosePanel();starting=false;}
 
  void Update(){
- TickNetwork();MenuUpdate();
+ FinishImport();TickNetwork();MenuUpdate();
  if(!InMenu()){if(open)ClosePanel();return;}
  if(Time.unscaledTime<next)return;
  next=Time.unscaledTime+.55f;
@@ -139,7 +150,7 @@ public partial class KnucklePanel:MonoBehaviour{
  int size=key==0?0:lobby.MemberCount;
  if(size<1)key=0;
  if(key!=id){
- list=null;myReady=false;id=key; pending=false;confirm=false;status=id==0?"You left the lobby":"";
+ list=null;canStart=false;myReady=false;id=key; pending=false;confirm=false;status=id==0?"You left the lobby":"";
 
  }
  if(pending&&Time.unscaledTime>wait){attempt++;pending=false;status="Steam could not join. Check your lobby ID and connection.";}
@@ -148,10 +159,15 @@ public partial class KnucklePanel:MonoBehaviour{
  count=size;owner=lobby.Owner.Id.Value==SteamClient.SteamId.Value;
  captain=lobby.Owner.Id.Value;var team=lobby.Members.OrderByDescending(x=>x.Id.Value==captain).ToArray();
  crew=team.Select(x=>x.Name).ToArray();
- ready=team.Select(x=>lobby.GetMemberData(x,"wk_ready3")=="1").ToArray();
+ string round=CurrentRound(lobby);
+ ready=team.Select(x=>round!=""&&lobby.GetMemberData(x,ReadyGate.Key)==round).ToArray();
+ readyGuests=ready.Skip(1).Count(v=>v);
+ myReady=!owner&&team.Where((x,i)=>x.Id.Value==SteamClient.SteamId.Value&&ready[i]).Any();
+ canStart=owner&&team.Length==size&&size>0&&team[0].Id.Value==captain&&readyGuests==size-1;
+ if(canStart&&status=="Waiting for everyone to ready up")status="";
  overlay=SteamUtils.IsOverlayEnabled;
  if(last!=id){last=id;Debug.Log("[KnucklePanel] Active lobby, members="+count+" overlay="+overlay);}
- }catch(Exception e){status="Could not refresh the Steam lobby";Debug.LogException(e);next+=4;}
+ }catch(Exception e){canStart=false;status="Could not refresh the Steam lobby";Debug.LogException(e);next+=4;}
  }
  void Send(bool create){
  room=room.Trim();
@@ -165,41 +181,33 @@ public partial class KnucklePanel:MonoBehaviour{
  static Color Hex(int v){return new Color32((byte)(v>>16),(byte)(v>>8),(byte)v,255);}
  const int paper=0xFAFAFA,dim=0xB6B4AE,hot=0xDC292B,steel=0x101010,black=0x070707;
  GUIStyle type,edit;
- Texture2D plate,cover;
+ Texture2D plate;bool joinTab;
  bool[] ready=new bool[0];bool myReady;string[] crew=new string[0];ulong captain;
- void OnDestroy(){FreeFonts();DropPreview();if(cover!=null)Destroy(cover);if(plate!=null)Destroy(plate);}
+ void OnDestroy(){FreeFonts();DropPreview();if(plate!=null)Destroy(plate);}
  void InitSkin(){
  if(type!=null)return;
  type=new GUIStyle(GUIStyle.none){alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip,richText=false};
  edit=new GUIStyle(type){fontSize=21,padding=new RectOffset(14,14,0,0)};
  edit.normal.textColor=edit.focused.textColor=Hex(paper);
- plate=new Texture2D(640,556,TextureFormat.RGB24,false);
- var noise=new System.Random(3195790);var pix=new Color32[640*556];
- for(int y=0;y<556;y++)for(int x=0;x<640;x++){
- double edge=Math.Min(Math.Min(x,639-x),Math.Min(y,555-y));
- int v=edge<2?67:(int)((.45+.55*Math.Sin(Math.PI*y/556))*noise.Next(4,33));
- if((x+2*y)%157<2||x%128==0||y%96==0)v/=3;
- if(noise.Next(60)==0)v+=noise.Next(5,28);
- pix[y*640+x]=new Color32((byte)v,(byte)v,(byte)v,255);
+ const int W=580,H=335;
+ plate=new Texture2D(W,H,TextureFormat.RGBA32,false);
+ var noise=new System.Random(3195790);var pix=new Color32[W*H];
+ for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+  double u=x-W*.5,v=y-H*.5;
+  double dx=Math.Max(0,Math.Abs(u)-281),dy=Math.Max(0,Math.Abs(v)-159);
+  double corner=dx*dx+dy*dy;
+  if(corner>72)continue;
+  double radius=Math.Sqrt(u*u+v*v);
+  int grain=noise.Next(0,19);
+  double streak=Math.Sin((x-y)*.34)+Math.Cos((x-y)*.09)+Math.Sin((x-y)*1.8);
+  double fade=Math.Max(0,1-radius/302);
+  int shade=(int)(fade*Math.Max(0,grain+streak*3+noise.Next(-6,7)));
+  if(Math.Abs(radius-105)<2||Math.Abs(radius-100)<1||Math.Abs(radius-52)<2)shade+=11;
+  if(radius<99&&radius>57&&Math.Cos(3*Math.Atan2(v,u))>.3)shade+=10;
+  if(noise.Next(92)==0)shade+=noise.Next(8,28);
+  if(corner>54)shade=48;
+  byte c=(byte)shade;pix[y*W+x]=new Color32(c,c,c,255);
  }
- cover=new Texture2D(304,556,TextureFormat.RGB24,false);
- var art=new Color32[304*556];
- for(int y=0;y<556;y++)for(int x=0;x<304;x++){
- // Perspective view up an industrial shaft
- double u=x-164,v=y-322,d=Math.Max(Math.Abs(u),Math.Abs(v)*.82)+1;
- double a=Math.Abs(u)>Math.Abs(v)*.82?v*.82/d:u/d;
- double ring=Math.Log(d)*4.2;ring-=Math.Floor(ring);
- double lit=Math.Min(1,Math.Max(0,(y-95)/142.0))*Math.Min(1,(556-y)/76.0);
- double light=155*Math.Exp(-d/110)+14;
- if(ring<.16||Math.Abs(a)>.92||Math.Abs(a-.55)<.048||Math.Abs(a+.55)<.048)light*=.14;
- if(ring>.94&&Math.Abs(a)<.9)light*=2;
- if(d<15)light=240;
- if(Math.Abs(u+52+Math.Sin(y*.009)*40)<2||Math.Abs(u-88+y*.115)<2)light=1;
- int r=(int)Math.Min(255,lit*light*noise.Next(40,140)/100);
- int b=(int)(r*(d<15?.83:.14))+noise.Next(0,9);
- art[y*304+x]=x<2||x>301||y<2||y>553?new Color32(74,74,74,255):new Color32((byte)Math.Max(r,b),(byte)b,(byte)b,255);
- }
- cover.SetPixels32(art);cover.Apply(false,true);
  plate.SetPixels32(pix);plate.Apply(false,true);
  }
 
@@ -218,14 +226,13 @@ public partial class KnucklePanel:MonoBehaviour{
  }
  bool Btn(int x,int y,int w,int h,string s,int kind=0,bool active=true){
  Rect r=new Rect(x,y,w,h);bool hover=active&&r.Contains(Event.current.mousePosition);
- int line=!active?0x373737:hover?0xEEEEEE:kind==1?0xAF1B1B:0x606060;
- Fill(x,y,w,h,line);Fill(x+2,y+2,w-4,h-4,hover?0x231011:black);
- if(kind==1||hover)for(int dx=4;dx<w-6;dx+=6)Fill(x+dx,y+h-4,3,1,line);
- Text(x+4,y,w-8,h,s.ToUpperInvariant(),kind==1?19:14,!active?0x777777:kind==2||hover?0xFF4444:paper,true,1);
+ int line=!active?0x373737:hover?0xEEEEEE:kind==1?0x8B1010:0x484848;
+ Fill(x,y,w,h,line);Fill(x+3,y+3,w-6,h-6,hover?0x231011:kind==1?0x100303:0x010101);
+ Text(x+4,y,w-8,h,s.ToUpperInvariant(),kind==1?19:14,!active?0x777777:kind==2||hover?0xFF4444:paper,false,1);
  return GUI.Button(r,GUIContent.none,GUIStyle.none)&&active;
  }
  void OnGUI(){
- if(!InMenu()){if(open)ClosePanel();return;}
+ if(!InMenu()){if(open)ClosePanel();DrawRunHud();return;}
  var ev=Event.current;
  if(ev.type==EventType.KeyDown&&(ev.keyCode==KeyCode.F8||ev.keyCode==KeyCode.F9||(open&&ev.keyCode==KeyCode.Escape))){
  if(ev.keyCode==KeyCode.Escape)ClosePanel();else Toggle();
@@ -236,49 +243,79 @@ public partial class KnucklePanel:MonoBehaviour{
  try{
  GUI.depth=-100;GUI.color=Color.white;InitSkin();
  GUI.color=new Color(0.01f,0.01f,0.02f,.63f);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=Color.white;
- float scale=Mathf.Min(Screen.width/988f,Screen.height/590f,Mathf.Max(1f,Screen.height/1080f));
- GUIUtility.ScaleAroundPivot(new Vector2(scale,scale),new Vector2(Screen.width*0.5f,Screen.height*0.5f));
- GUI.BeginGroup(new Rect(Mathf.Round((Screen.width-948)*0.5f),Mathf.Round((Screen.height-556)*0.5f),948,556));
- try{
- GUI.DrawTexture(new Rect(0,0,304,556),cover);
- Text(22,15,265,26,"WHITE KNUCKLE",18,paper,true);
- Text(22,42,265,22,"CO-OP    /    06",14,0xDE3939,true);
- Text(22,437,265,40,"CAMPAIGN",30,paper,true);
- Fill(22,488,260,2,0xAC1B1D);
- Text(22,500,265,34,id==0?"STEAM":count+" / 8     IN LOBBY",17,dim,true);
- GUI.BeginGroup(new Rect(308,0,640,556));
- try{Draw(0);}finally{GUI.EndGroup();}
- }finally{GUI.EndGroup();}
+ float scale=Mathf.Min((Screen.width-32)/1160f,(Screen.height-36)/670f,Mathf.Max(1f,Screen.height/1080f));
+ GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-1160*scale)/2),Mathf.Round((Screen.height-670*scale)/2),0),Quaternion.identity,new Vector3(scale,scale,1));
+ DrawPanel();
  if(!open){GUIUtility.keyboardControl=0;GUIUtility.hotControl=0;}
  }finally{GUI.color=old;GUI.matrix=matrix;GUI.depth=depth;}
  }
- void Draw(int n){
- GUI.color=Color.white;
- GUI.DrawTexture(new Rect(0,0,640,556),plate);
- Fill(28,89,584,2,paper);
- Text(28,16,360,22,"MULTIPLAYER",13,dim,true);
- Text(26,37,358,46,wardrobe?"APPEARANCE":list!=null?"STEAM FRIENDS":id==0?"MULTIPLAYER":"STEAM LOBBY",30,paper,true);
- if(Btn(518,27,42,38,"F8")||Btn(570,27,42,38,"×")){ClosePanel();return;}
- if(Btn(382,27,125,38,wardrobe?"‹ Back":"Appearance")){wardrobe=!wardrobe;status="";list=null;confirm=false;if(wardrobe){Looks.Scan();Preview();}else DropPreview();}
- if(wardrobe)Closet();
- else if(id!=0&&list!=null)ShowFriends();
- else if(id==0)Entry();
- else Room();
- Fill(0,504,640,52,black);Fill(28,526,7,7,status==""?0x9CCFA6:hot);
- Text(45,505,570,48,status!=""?status:wardrobe?"Install the same OBJ on each PC. Hands use your in-game selection.":id==0?"Steam   /   Enter the lobby name or ID to join":list!=null?"Steam   /   Choose a friend to invite":"Esc   /   Close       F8   /   Minimize",15,dim);
+ void Check(int x,int y,string caption,bool selected,Action change){
+  Fill(x,y,28,28,paper);Fill(x+2,y+2,24,24,black);
+  if(selected)for(int j=-9;j<=9;j++){int r=(int)Math.Sqrt(100-j*j);Fill(x+14-r,y+14+j,2*r,1,paper);}
+  Text(x+36,y-2,246,32,caption,18);
+  if(GUI.Button(new Rect(x,y,282,30),GUIContent.none,GUIStyle.none))change();
+ }
+ void Tab(int pageId){
+  list=null;confirm=false;status="";wardrobe=pageId==1;DropPreview();GUI.FocusControl(null);
+  if(wardrobe){Looks.Scan();Preview();}else if(pageId==2)Friends();
+ }
+ void DrawPanel(){
+  GUI.DrawTexture(new Rect(0,0,1160,670),plate);
+  Text(45,34,550,70,"MULTIPLAYER",47);
+  Text(612,34,502,70,wardrobe?"APPEARANCE":list!=null?"STEAM FRIENDS":id==0?"CONNECTION":"STEAM LOBBY",45,0x555555,false,2);
+  Fill(44,110,1072,3,paper);
+  bool invited=list!=null&&id!=0;
+  if(!wardrobe&&!invited&&id==0)Entry();
+  else{
+   GUI.BeginGroup(new Rect(88,39,640,509));
+   try{if(wardrobe)Closet();else if(invited)ShowFriends();else Room();}finally{GUI.EndGroup();}
+   int x=765;
+   Text(x,148,326,34,wardrobe?"Model settings":invited?"Invitations":"Session",24);
+   if(wardrobe){
+    Check(x,202,"Show names",Looks.show,()=>{Looks.show=!Looks.show;PlayerPrefs.SetInt("wk.showNames",Looks.show?1:0);PlayerPrefs.Save();});
+    if(Looks.choice.StartsWith("obj"))Check(x,248,"Share mesh",Looks.share,()=>Looks.share=!Looks.share);
+    Text(x,316,320,29,"Texture import",21);
+    Text(x,354,320,26,"Use a UV-mapped OBJ and PNG",16,dim);
+    Text(x,382,320,26,"with matching filenames.",16,dim);
+    Text(x,424,320,26,"Climber.obj  +  Climber.png",17);
+    Text(x,456,320,26,"Maximum PNG size   2048 x 2048",15,dim);
+   }else{
+    Text(x,203,320,28,invited?"Friends available":"Lobby visibility",17,dim);
+    Text(x,238,320,29,invited?(list?.Length??0).ToString():live.GetData("wk_visibility")=="public"?"Public":"Friends only",21);
+    Text(x,307,320,28,"Players ready",17,dim);
+    Text(x,342,320,29,readyGuests+" / "+Math.Max(0,count-1)+" guests",21);
+    Text(x,412,320,26,"F7    Route and player details",16,dim);
+    Text(x,443,320,26,"F8    Minimize lobby",16,dim);
+   }
+  }
+  Text(100,537,1000,34,status!=""?status:wardrobe?"Share mesh sends your model and colors to players in this run.":id==0?"Steam   /   All players need version 6.0.2":"Every guest must ready up before the campaign starts.",16,dim);
+  if(Btn(100,586,201,56,"Lobby",!wardrobe&&!invited?1:0))Tab(0);
+  if(Btn(313,586,201,56,"Appearance",wardrobe?1:0))Tab(1);
+  if(Btn(526,586,201,56,"Friends",invited?1:0,id!=0))Tab(2);
+  Fill(880,582,229,64,0x909090);
+  if(Btn(884,586,221,56,"Close   F8"))ClosePanel();
  }
  void Entry(){
- Text(28,116,584,28,"LOBBY NAME OR ID",14,dim,true);
- Fill(28,149,584,56,black);Fill(28,203,584,2,GUI.GetNameOfFocusedControl()=="room"?hot:0x55555B);
- GUI.SetNextControlName("room");room=GUI.TextField(new Rect(28,149,584,54),room,64,edit);
- if(room==""&&GUI.GetNameOfFocusedControl()!="room")Text(42,149,540,54,"White Knuckle",20,0x88888D);
- Text(28,233,584,26,"WHO CAN JOIN",14,dim,true);
- if(Btn(28,268,286,48,"Friends only",0,!pending))friends=true;
- if(Btn(326,268,286,48,"Public",0,!pending))friends=false;
- Fill(friends?28:326,313,286,3,hot);
- Text(28,324,580,32,"Privacy applies when you create a lobby.",15,dim);
- if(Btn(28,372,584,54,"CREATE LOBBY",1,!pending))Send(true);
- if(Btn(28,438,584,44,"Join lobby",0,!pending))Send(false);
+  if(Btn(350,136,222,46,"Create",!joinTab?1:0,!pending)){joinTab=false;status="";}
+  if(Btn(584,136,222,46,"Join",joinTab?1:0,!pending)){joinTab=true;status="";}
+  Text(136,198,312,36,joinTab?"Lobby name or ID":"Lobby name",22);
+  Fill(136,251,306,42,GUI.GetNameOfFocusedControl()=="room"?paper:0x696969);Fill(138,253,302,38,black);
+  GUI.SetNextControlName("room");room=GUI.TextField(new Rect(139,253,300,38),room,64,edit);
+  if(room==""&&GUI.GetNameOfFocusedControl()!="room")Text(151,251,270,42,joinTab?"Enter name or ID":"White Knuckle",17,dim);
+  if(joinTab&&Btn(136,310,306,43,"Paste ID"))room=ShortLabel(GUIUtility.systemCopyBuffer,64);
+  Text(478,198,300,36,joinTab?"Steam":"Who can join",22);
+  if(joinTab){
+   Text(478,250,302,32,"Use the ID from the host.",17);
+   Text(478,290,302,32,"Or accept a Steam invite.",17,dim);
+  }else{
+   Check(478,254,"Friends only",friends,()=>friends=true);
+   Check(478,300,"Public",!friends,()=>friends=false);
+  }
+  Text(815,198,264,36,"Player",22);
+  Check(815,254,"Show names",Looks.show,()=>{Looks.show=!Looks.show;PlayerPrefs.SetInt("wk.showNames",Looks.show?1:0);PlayerPrefs.Save();});
+  Text(815,303,262,28,"Model",17,dim);
+  Text(815,336,262,29,Looks.Label(Looks.choice),18);
+  if(Btn(350,437,456,55,pending?"Connecting…":joinTab?"Join lobby":"Create lobby",1,!pending))Send(!joinTab);
  }
  void Room(){
  Text(28,102,405,36,string.IsNullOrEmpty(title)?"White Knuckle":title,23,paper,true);
@@ -286,12 +323,12 @@ public partial class KnucklePanel:MonoBehaviour{
  Fill(28,144,584,46,black);
  Text(42,144,36,46,"ID",14,dim,true);Text(81,144,330,46,id.ToString(),18);
  if(Btn(444,149,162,36,"Copy ID")){GUIUtility.systemCopyBuffer=id.ToString();status="ID copied";}
- Text(28,199,425,24,"PLAYERS",14,dim,true);Text(480,199,132,24,count+" / 8",15,paper,true,2);
+ Text(28,199,425,24,"PLAYERS     /     READY  "+readyGuests+" / "+Math.Max(0,count-1),14,dim,true);Text(480,199,132,24,count+" / 8",15,paper,true,2);
  for(int j=0;j<Math.Min(crew.Length,8);j++){
  int x=28+j%2*298,y=228+j/2*24;
- Fill(x,y+8,6,6,j==0?hot:0x9CCFA6);
+ Fill(x,y+8,6,6,j==0?hot:j<ready.Length&&ready[j]?0x9CCFA6:0x777777);
  Text(x+15,y,220,23,crew[j],16);
- if(j==0)Text(x+230,y,52,23,"HOST",12,hot,true,2);else if(j<ready.Length&&ready[j])Text(x+226,y,56,23,"READY",12,0x9CCFA6,true,2);
+ if(j==0)Text(x+230,y,52,23,"HOST",12,hot,true,2);else {bool ok=j<ready.Length&&ready[j];Text(x+226,y,56,23,ok?"READY":"WAIT",12,ok?0x9CCFA6:dim,true,2);}
  }
  if(Btn(28,334,overlay?422:584,43,"Invite via Steam"))Friends();
  if(overlay&&Btn(462,334,150,43,"Overlay")){
@@ -300,13 +337,13 @@ public partial class KnucklePanel:MonoBehaviour{
  }
  if(!owner){
  if(Btn(28,391,584,54,syncText!=""?syncText:myReady?"Cancel ready":"Ready up",1,syncText=="")){
- try{var lobby=live;if(lobby.Id.Value==id){lobby.SetMemberData("wk_ready3",myReady?"0":"1");myReady=!myReady;status=myReady?"Waiting for the host to start":"";}}
+ try{var lobby=live;if(lobby.Id.Value==id){lobby.SetMemberData(ReadyGate.Key,myReady?"-":CurrentRound(lobby));myReady=!myReady;next=0;status=myReady?"Waiting for the host to start":"";}}
  catch(Exception e){Debug.LogWarning(e.Message);}
  }
- }else if(Btn(28,391,latest==""?584:280,54,starting?"STARTING…":"START GAME",1,!starting)){
+ }else if(Btn(28,391,latest==""?584:280,54,starting?"STARTING…":canStart?"START GAME":"WAITING  "+readyGuests+" / "+Math.Max(0,count-1),1,!starting&&canStart)){
 resuming=false;starting=true;ClosePanel();Invoke("StartRun",0f);
  }
- if(owner&&latest!=""&&Btn(320,391,292,54,"CONTINUE",1,!starting)){resuming=true;starting=true;Invoke("StartRun",0f);}
+ if(owner&&latest!=""&&Btn(320,391,292,54,"CONTINUE",1,!starting&&canStart)){resuming=true;starting=true;Invoke("StartRun",0f);}
  if(Btn(28,455,286,36,confirm?"Cancel":"Minimize   F8")){if(confirm)confirm=false;else ClosePanel();}
  if(Btn(326,455,286,36,confirm?"Confirm leave":"Leave lobby",2)){
  if(confirm){ExitLobby();confirm=false;}else confirm=true;

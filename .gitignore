@@ -3,3 +3,6 @@ dist/
 *.dll
 *.original
 *.knucklepanel
+
+tests/bin/
+tests/obj/
