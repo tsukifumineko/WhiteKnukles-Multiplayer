@@ -51,7 +51,7 @@ public partial class KnucklePanel {
   if(Input.GetKeyDown(KeyCode.F7))hudMode=(hudMode+1)%3;
   if(now<hudNext&&hudRun==epoch)return;
   hudNext=now+.65f;
-  if(hudRun!=epoch){layoutKey="";sampledRoom=null;hudRun=epoch;lastReport="";hudReady=false;}
+  if(hudRun!=epoch){received=false;sampledRoom=null;hudRun=epoch;lastReport="";hudReady=false;}
   try{
    var loader=WorldLoader.instance;
    var branch=loader.GetCurrentBranch();
@@ -65,7 +65,7 @@ public partial class KnucklePanel {
    string code=mapCode.Length==0?"--------":mapCode;
    string seed=scene==null?"--":scene.GetLevelSeed().ToString();
    LayoutTick(scene,now);
-   string geo=SceneCode(scene,now);
+   string geo=received?SceneCode(scene,now):"--";
    string report=epoch+"|"+code+"|"+area+"|"+slot+"|"+ShortLabel(label,55)+"|"+seed+"|"+geo;
    if(lastReport!=report||now>=hudRetry){
     live.SetMemberData(ReportKey,report);lastReport=report;hudRetry=now+12;
@@ -90,10 +90,12 @@ public partial class KnucklePanel {
    hudSeed=runSeed.ToString();hudRoute=code;hudRooms=mapLength.ToString();hudGeo=geo;
    hudState=Master&&!routeReady?"SENDING MAP":bad?"MISMATCH":walls?"CHECK GEO":count==1?"SOLO":same==count?"GEO MATCH":confirmed==count?"WAIT GEO":"WAIT  "+confirmed+"/"+count;
    hudTint=bad||walls?0xFF5454:hudState=="GEO MATCH"?0x91E6AE:0xF5C370;
-   if(!hudReady){
+   if(!hudReady||bodyFont==null){
     var fonts=Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-    bodyFont=fonts.FirstOrDefault(x=>x!=null&&x.name.StartsWith("Ticketing"));
-    headingFont=fonts.FirstOrDefault(x=>x!=null&&x.name.StartsWith("Oswald"))??bodyFont;
+    gameFonts=fonts;
+    bodyFont=fonts.FirstOrDefault(x=>x!=null&&x.name.StartsWith("Ticketing",StringComparison.OrdinalIgnoreCase))??bodyFont;
+    headingFont=fonts.FirstOrDefault(x=>x!=null&&x.name.StartsWith("Oswald"))??headingFont??bodyFont;
+    if(bodyFont==null)bodyFont=headingFont;
    }
    hudReady=true;
   }catch(Exception e){hudNext=now+4;Debug.LogWarning("[KnucklePanel] HUD "+e.Message);}
@@ -103,18 +105,16 @@ public partial class KnucklePanel {
   float span=Mathf.Min(1f,580f*h/(335f*w));
   GUI.DrawTextureWithTexCoords(new Rect(x+2,y+2,w-4,h-4),plate,new Rect(0,.5f-span/2,1,span));
  }
- internal void DrawPeerName(Vector3 point,string name){
-  if(type==null)InitSkin();
-  string nick=ShortLabel(name,26);
-  int size=Mathf.Clamp(Mathf.RoundToInt(Screen.height/54f),16,28);
-  int w=Mathf.Clamp(nick.Length*size*2/3+26,74,360),h=size+14;
-  int x=Mathf.RoundToInt(point.x-w*.5f),y=Mathf.RoundToInt(Screen.height-point.y)-h;
-  var tint=GUI.color;int depth=GUI.depth;
-  try{
-   GUI.depth=-65;
-   Text(x+10,y+2,w-16,h,nick,size,0x050505,false,1);
-   Text(x+8,y,w-16,h,nick,size,paper,false,1);
-  }finally{GUI.color=tint;GUI.depth=depth;}
+ internal TMP_FontAsset NameFace(string nick){
+  bool Has(TMP_FontAsset font){
+   if(font==null||font.characterLookupTable==null)return false;
+   foreach(char c in nick)if(!font.characterLookupTable.ContainsKey(c))return false;
+   return true;
+  }
+  if(Has(bodyFont))return bodyFont;
+  if(Has(headingFont))return headingFont;
+  foreach(var font in gameFonts)if(Has(font))return font;
+  return bodyFont??headingFont;
  }
  void DrawRunHud(){
   if(!active||!WorldReady()||!hudReady||hudRun!=epoch||hudMode==2||Event.current.type!=EventType.Repaint)return;
@@ -124,7 +124,7 @@ public partial class KnucklePanel {
   try{
    GUI.depth=-80;
    if(type==null)InitSkin();
-   GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-660*scale)/2),9,0),Quaternion.identity,new Vector3(scale,scale,1));
+   GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-660*scale)/2),Mathf.Max(12,Screen.height-Screen.safeArea.yMax+10),0),Quaternion.identity,new Vector3(scale,scale,1));
    HudPlate(0,0,660,height,0x383838);
    Text(16,4,283,31,hudLobby,22);
    Text(308,5,148,30,hudPeople,15,dim,false,1);

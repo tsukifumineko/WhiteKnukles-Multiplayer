@@ -9,7 +9,7 @@ using Debug=UnityEngine.Debug;
 
 public partial class KnucklePanel {
  const int Channel=27361;
- const string Protocol="WhiteKnukles.6.0.4.r4";
+ const string Protocol="WhiteKnukles.6.0.5.r5";
  static Lobby live;
  int attempt;
  bool listening;
@@ -65,7 +65,7 @@ public partial class KnucklePanel {
    if(create){
     if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||!lobby.SetData("wk_visibility",friends?"friends":"public")||
        !(friends?lobby.SetFriendsOnly():lobby.SetPublic())||!lobby.SetJoinable(true))throw new IOException("Failed to configure Steam lobby");
-   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.4");
+   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.5");
    live=lobby;next=refresh=syncNext=0;status="";open=InMenu();
    SyncLobby(live);
   }catch(Exception e){
@@ -185,13 +185,26 @@ public partial class KnucklePanel {
   foreach(var pair in ownersByItem)Send(ItemPacket(pair.Key,pair.Value,true,Vector3.zero));
   foreach(var pair in drops)Send(ItemPacket(pair.Key,leaderId,false,pair.Value));
  }
+ static void AskGate(int key,Vector3 point){
+  if(token==null)return;
+  using var m=new MemoryStream();using var w=new BinaryWriter(m);
+  w.Write(token);w.Write((byte)8);w.Write(key);WriteVec(w,point);
+  var packet=m.ToArray();
+  SteamNetworking.SendP2PPacket((SteamId)leaderId,packet,packet.Length,Channel,P2PSend.Reliable);
+ }
  static void Receive(ulong sender,byte[] bytes){
   if(token==null||bytes==null||bytes.Length<17||bytes.Length>90)return;
   for(int i=0;i<16;i++)if(bytes[i]!=token[i])return;
   using var stream=new MemoryStream(bytes,false);using var r=new BinaryReader(stream);stream.Position=17;
+  if(bytes[16]==8&&Master&&bytes.Length==33){
+   int key=r.ReadInt32();var point=ReadVec(r);
+   if(!rallies.ContainsKey(key)&&rallies.Count<512&&peers.TryGetValue(sender,out var peerAtGate)&&!peerAtGate.dead&&
+      Time.unscaledTime-peerAtGate.last<4&&(point-peerAtGate.target).sqrMagnitude<=49)rallies[key]=new Rally{point=point};
+   return;
+  }
   if(bytes[16]==7&&Master&&bytes.Length==33){
    int gate=r.ReadInt32();var point=ReadVec(r);
-   if(peers.TryGetValue(sender,out var visitor)&&RunChecks.CanReach(visitor.dead,Time.unscaledTime-visitor.last,(point-visitor.target).sqrMagnitude))GatePulse(gate,visitor.target);
+   if(peers.TryGetValue(sender,out var visitor)&&RunChecks.CanReach(visitor.dead,Time.unscaledTime-visitor.last,(point-visitor.target).sqrMagnitude))GatePulse(gate,visitor.target,point);
    return;
   }
   if(bytes[16]==6&&bytes.Length==29&&sender==leaderId){var spawn=ReadVec(r);if(spawn.sqrMagnitude<1e14f)ReturnAt(spawn);return;}

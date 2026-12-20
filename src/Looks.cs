@@ -47,6 +47,8 @@ public partial class KnucklePanel{
    booth.transform.position=dummy.transform.position+new Vector3(.35f,.04f,4f);booth.transform.LookAt(dummy.transform);
    booth.clearFlags=CameraClearFlags.SolidColor;booth.backgroundColor=Hex(black);booth.cullingMask=1<<30;
    booth.orthographic=true;booth.orthographicSize=1.05f;booth.nearClipPlane=.1f;booth.farClipPlane=7;
+   var key=booth.gameObject.AddComponent<Light>();key.type=LightType.Point;
+   key.cullingMask=1<<30;key.range=9;key.intensity=5;key.shadows=LightShadows.None;
    portrait=new RenderTexture(396,436,24);booth.targetTexture=portrait;
   }catch(Exception e){Debug.LogException(e);DropPreview();}
  }
@@ -98,9 +100,9 @@ static class Looks{
  static string pref=>Path.Combine(Root,"selected.txt");
  static string sent;static ulong last;
  public static Lobby current;
- public static string Label(string k)=>k=="rust"?"Rescuer   /   Orange":k=="ice"?"Explorer   /   Blue":k=="hazard"?"Miner   /   Yellow":files.ContainsKey(k)?Path.GetFileNameWithoutExtension(files[k]):"Rescuer";
+ public static string Label(string k)=>k=="weld"?"Welder   /   Leather":k=="med"?"Medic   /   Canvas":k=="radio"?"Signalman   /   Olive":k=="dive"?"Diver   /   Teal":k=="rig"?"Rigger   /   Red":k=="rust"?"Rescuer   /   Orange":k=="ice"?"Explorer   /   Blue":k=="hazard"?"Miner   /   Yellow":files.ContainsKey(k)?Path.GetFileNameWithoutExtension(files[k]):"Rescuer";
  public static void Scan(){
-  files.Clear();foreach(var k in new[]{"rust","ice","hazard"})files[k]="";
+  files.Clear();foreach(var k in new[]{"rust","ice","hazard","weld","med","dive","radio","rig"})files[k]="";
   try{
    if(Directory.Exists(Root))foreach(var path in Directory.EnumerateFiles(Root).Where(p=>p.EndsWith(".obj",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".wkmesh",StringComparison.OrdinalIgnoreCase)).OrderBy(x=>x).Take(100)){
     if(new FileInfo(path).Length<=4194304)files[Key(path)]=path;
@@ -183,7 +185,7 @@ class Shape{
  void Face(Vector3 a,Vector3 b,Vector3 d,Color col,Color colB,Color colD){
   int i=v.Count;if(i>=63000)throw new FormatException();
   var normal=Vector3.Cross(b-a,d-a).normalized;
-  float k=.76f+.21f*normal.y-.11f*normal.x+.08f*normal.z;
+  float k=.94f+.06f*normal.y;
   v.Add(a);v.Add(b);v.Add(d);
   foreach(var x in new[]{col,colB,colD})c.Add(new Color(x.r*k,x.g*k,x.b*k,1));
   t.Add(i);t.Add(i+1);t.Add(i+2);
@@ -215,43 +217,116 @@ class Shape{
   }
   return shape.Finish();
  }
- public static int Suit(string k)=>k=="ice"?0x458AA5:k=="hazard"?0xF5C13D:0xED572B;
+ public static int Suit(string k)=>k switch{
+  "ice"=>0x476274,"hazard"=>0xB38A37,"weld"=>0x604635,"med"=>0xA49D83,
+  "dive"=>0x385A57,"radio"=>0x5B6140,"rig"=>0x813735,_=>0xA74429
+ };
+ // Vertical sections with oval cross sections and a forward offset.
+ void Shell(int tint,params (float y,float w,float d,float z)[] rows){
+  const int count=10;
+  Vector3 At(int i,int ring){
+   var r=rows[ring];float a=(i+.5f)*2*Mathf.PI/count;
+   return new Vector3(Mathf.Cos(a)*r.w*.5f,r.y,r.z+Mathf.Sin(a)*r.d*.5f);
+  }
+  int last=rows.Length-1;
+  for(int i=0;i<count;i++){
+   for(int j=0;j<last;j++){
+    Tri(At(i,j),At(i,j+1),At(i+1,j+1),tint);
+    Tri(At(i,j),At(i+1,j+1),At(i+1,j),tint);
+   }
+   Tri(new Vector3(0,rows[0].y,rows[0].z),At(i,0),At(i+1,0),tint);
+   Tri(new Vector3(0,rows[last].y,rows[last].z),At(i+1,last),At(i,last),tint);
+  }
+ }
+ void Bar(Vector3 a,Vector3 b,float radius,int color){
+  var axis=b-a;var q=Quaternion.FromToRotation(Vector3.up,axis.normalized);
+  Vector3 Rim(int i)=>q*new Vector3(Mathf.Cos(i*Mathf.PI/3)*radius,0,Mathf.Sin(i*Mathf.PI/3)*radius);
+  for(int i=0;i<6;i++){
+   var u=Rim(i);var v=Rim(i+1);
+   Tri(a+u,b+u,b+v,color);Tri(a+u,b+v,a+v,color);
+   Tri(b,b+v,b+u,color);Tri(a,a+u,a+v,color);
+  }
+ }
  public static Mesh Body(string k){
-  var s=new Shape();int coat=Suit(k),dark=0x232531,boot=0x161924,trim=0xFFEAC1;
-  s.Block(0,.15f,0,.42f,.54f,.34f,coat,1.27f,0,8);
-  s.Block(0,-.17f,0,.44f,.21f,.31f,dark,1,0,8);
-  s.Block(0,-.076f,0,.48f,.093f,.37f,boot);
-  s.Block(0,-.07f,.2f,.115f,.07f,.035f,0xADB1AE);
-  s.Block(0,.16f,-.22f,.415f,.51f,.21f,0x383C44,1,0,8);
-  s.Block(0,.22f,-.33f,.34f,.23f,.06f,coat);
-  s.Block(0,.22f,-.366f,.3f,.046f,.02f,trim);
-  s.Block(0,.46f,0,.33f,.115f,.32f,dark,1,0,8);
-  s.Block(0,.646f,.015f,.415f,.36f,.425f,0x353942,1,0,8);
-  s.Block(0,.667f,.212f,.383f,.156f,.094f,boot,1,0,8);
-  s.Block(0,.666f,.26f,.321f,.103f,.03f,0x4793A8);
-  s.Block(0,.697f,.28f,.267f,.017f,.008f,0xC2F6F2);
-  s.Block(0,.537f,.226f,.134f,.112f,.084f,0x141820,1,0,8);
-  s.Block(0,.809f,0,.486f,.162f,.48f,coat,.78f,0,8);
-  s.Block(0,.752f,.045f,.51f,.048f,.55f,coat,1,0,8);
-  s.Block(0,.827f,.239f,.162f,.108f,.08f,dark);
-  s.Block(0,.829f,.284f,.105f,.068f,.02f,0xFFFFC7);
+  var s=new Shape();int coat=Suit(k),black=0x191919,cloth=0x343334,metal=0x66625A,tape=0xC4AC76;
+  bool suit=k=="dive"||k=="ice";
+  s.Shell(cloth,(-.237f,.35f,.26f,0),(-.15f,.435f,.305f,0),(-.05f,.365f,.25f,0));
+  s.Shell(coat,(-.115f,.41f,.32f,0),(-.056f,.392f,.299f,0),(.035f,.367f,.27f,0),
+   (.25f,.49f,.338f,.009f),(.36f,.515f,.297f,.01f),(.446f,.307f,.25f,.024f));
+  s.Shell(black,(.4f,.304f,.28f,.02f),(.49f,.26f,.244f,.035f),(.57f,.212f,.233f,.04f));
+  s.Shell(suit?coat:cloth,(.492f,.157f,.2f,.059f),(.58f,.272f,.29f,.053f),(.72f,.29f,.302f,.04f),(.789f,.177f,.23f,.04f));
+  s.Shell(k=="med"?0xA34534:coat,(.701f,.358f,.366f,.036f),(.765f,.33f,.346f,.027f),(.827f,.254f,.257f,.03f),(.852f,.121f,.14f,.025f));
+  s.Block(0,.712f,.06f,.36f,.029f,.402f,black,1,0,10);
+  s.Block(0,.748f,.218f,.114f,.082f,.06f,cloth);
+  s.Block(0,.748f,.254f,.077f,.048f,.016f,0xD9CDA2);
+  s.Block(0,.631f,.189f,.264f,.107f,.076f,black,1,0,8);
+  if(k=="weld"){
+   s.Block(0,.605f,.231f,.302f,.242f,.069f,0x36383B,1.12f,0,6);
+   s.Block(0,.65f,.273f,.221f,.061f,.02f,black);
+   s.Block(0,.65f,.285f,.176f,.031f,.01f,0x596D51);
+  }else{
+   s.Block(0,.63f,.23f,.218f,.065f,.016f,k=="hazard"?0x865526:0x34404A);
+   s.Block(-.046f,.65f,.241f,.088f,.008f,.005f,0x839194);
+   s.Block(0,.543f,.208f,.143f,.116f,.115f,cloth,.66f,0,6);
+   for(int j=0;j<3;j++)s.Block(0,.517f+j*.019f,.269f,.075f,.008f,.012f,black);
+  }
+  s.Block(0,.153f,.164f,.023f,.491f,.036f,cloth);
+  s.Block(0,-.053f,0,.443f,.078f,.331f,black,1,0,8);
+  s.Block(0,-.053f,.173f,.097f,.066f,.025f,metal);
+  s.Block(0,.177f,-.182f,.359f,.423f,.16f,cloth,1,0,8);
   for(int i=-1;i<=1;i+=2){
-   s.Block(i*.137f,.173f,.18f,.067f,.51f,.05f,boot,1,-i*7);
-   s.Block(i*.145f,.251f,.214f,.075f,.061f,.026f,trim);
-   s.Block(i*.123f,.54f,.204f,.072f,.095f,.08f,0x71777C);
-   s.Block(i*.249f,.367f,0,.132f,.16f,.29f,coat,1,0,8);
-   s.Block(i*.224f,.652f,.008f,.063f,.15f,.145f,dark);
-  }return s.Finish();
+   s.Block(i*.121f,.184f,.153f,.052f,.47f,.042f,black,1,-i*10);
+   s.Block(i*.139f,.283f,.178f,.059f,.082f,.025f,tape);
+   s.Block(i*.137f,.162f,.18f,.061f,.047f,.03f,metal);
+   s.Block(i*.175f,-.052f,.132f,.1f,.127f,.096f,0x494338);
+   s.Block(i*.228f,.331f,0,.115f,.15f,.225f,coat,.78f,0,8);
+   s.Block(i*.15f,.61f,.037f,.05f,.122f,.123f,black,1,0,8);
+   if(k!="weld")s.Bar(new Vector3(i*.062f,.548f,.212f),new Vector3(i*.123f,.531f,.249f),.048f,metal);
+   if(k=="dive"||k=="hazard"){
+    s.Block(i*.091f,.192f,-.288f,.154f,.474f,.157f,k=="dive"?0x707775:coat,1,0,10);
+    s.Block(i*.091f,.45f,-.288f,.066f,.059f,.07f,metal);
+    for(int j=0;j<2;j++)s.Block(i*.091f,.052f+.26f*j,-.288f,.166f,.044f,.169f,black,1,0,10);
+   }
+  }
+  if(k=="dive"){
+   s.Bar(new Vector3(.11f,.53f,.24f),new Vector3(.227f,.305f,.21f),.025f,black);
+   s.Bar(new Vector3(.227f,.305f,.21f),new Vector3(.217f,.419f,-.266f),.025f,black);
+  }else if(k=="med"){
+   s.Block(0,.181f,-.29f,.346f,.304f,.135f,0x722927);
+   s.Block(0,.18f,-.365f,.19f,.054f,.014f,tape);
+   s.Block(0,.18f,-.366f,.054f,.19f,.014f,tape);
+   s.Block(0,.242f,.196f,.148f,.121f,.06f,0x862C25);
+  }else if(k=="radio"){
+   s.Block(0,.235f,-.297f,.32f,.376f,.121f,0x424736);
+   s.Bar(new Vector3(.139f,.36f,-.29f),new Vector3(.207f,.857f,-.325f),.01f,black);
+   for(int j=0;j<5;j++)s.Block(0,.16f+j*.025f,-.362f,.189f,.011f,.016f,black);
+  }else if(k=="rig"||k=="rust"){
+   for(int j=0;j<3;j++)for(int i=0;i<12;i++){
+    Vector3 P(int a)=>new Vector3(Mathf.Cos(a*Mathf.PI/6)*(.128f-j*.023f),.212f+Mathf.Sin(a*Mathf.PI/6)*(.15f-j*.023f),-.285f);
+    s.Bar(P(i),P(i+1),.014f,k=="rig"?tape:0x734A2A);
+   }
+   if(k=="rig")s.Bar(new Vector3(-.24f,-.1f,-.259f),new Vector3(.246f,.576f,-.289f),.024f,metal);
+  }else if(k=="ice"){
+   s.Block(0,.417f,.01f,.414f,.105f,.394f,0x837D71,1,0,10);
+   s.Bar(new Vector3(-.223f,.384f,-.26f),new Vector3(.223f,.384f,-.26f),.087f,coat);
+  }else if(k=="weld"){
+   s.Block(0,.156f,.2f,.294f,.52f,.026f,0x513629,.8f);
+  }
+  return s.Finish();
  }
  public static Mesh Leg(){
-  var s=new Shape();s.Block(0,-.19f,0,.172f,.37f,.225f,0x464956,1.1f,0,8);
-  s.Block(0,-.36f,.07f,.165f,.14f,.157f,0x242631);
-  s.Block(0,-.47f,0,.145f,.29f,.19f,0x363A46,1.15f,0,8);
-  s.Block(0,-.542f,0,.162f,.043f,.2f,0xFFD990);
-  s.Block(0,-.633f,.048f,.184f,.148f,.312f,0x1C1B22,1,0,8);return s.Finish();
+  var s=new Shape();
+  s.Block(0,-.158f,0,.166f,.339f,.229f,0x343333,1.17f,0,8);
+  s.Block(0,-.333f,.066f,.15f,.152f,.14f,0x212023,.91f,0,8);
+  s.Block(0,-.461f,0,.128f,.286f,.177f,0x363536,1.23f,0,8);
+  s.Block(0,-.492f,0,.153f,.039f,.206f,0xA79369,1,0,8);
+  s.Block(0,-.61f,.041f,.172f,.152f,.294f,0x201F1E,.83f,0,8);
+  s.Block(0,-.677f,.043f,.183f,.048f,.304f,0x121315,1,0,8);return s.Finish();
  }
  public static Mesh Sleeve(int coat){
-  var s=new Shape();s.Block(0,0,0,.13f,.98f,.128f,coat,1,0,8);s.Block(0,-.21f,0,.138f,.105f,.14f,0xF3E4BE,1,0,8);s.Block(0,-.44f,0,.14f,.12f,.14f,0x252731,1,0,8);return s.Finish();
+  var s=new Shape();s.Block(0,0,0,.113f,.98f,.124f,coat,1.27f,0,8);
+  s.Block(0,-.211f,0,.134f,.089f,.14f,0xB9A77A,1,0,8);
+  s.Block(0,-.414f,0,.13f,.182f,.139f,0x292727,1,0,8);return s.Finish();
  }
  public static Mesh Glove(int side){
   var s=new Shape();s.Block(0,0,0,.153f,.16f,.125f,0xBA7652,1,0,8);
@@ -265,7 +340,7 @@ class ClimberView:MonoBehaviour{
  Transform body;Transform[] anchors=new Transform[2],legs=new Transform[2],arms=new Transform[4],hands=new Transform[2];
  GameObject rig; Renderer[] original;Vector3 previous;float sample,phase,motion;float height=1.8f;
  readonly List<Mesh> owned=new List<Mesh>();
- Material ink;
+
 
  public void Init(ulong id,string nick,Component b,Component left,Component right,Component nametag){
   peer=id;nickname=nick??"";
@@ -285,12 +360,54 @@ class ClimberView:MonoBehaviour{
   if(m.HasProperty("_Color"))m.color=Color.white;
   m.renderQueue=2001;return m;
  }
+ readonly List<Texture2D> fabrics=new List<Texture2D>();
+ Material Fabric(Mesh mesh,bool custom){
+  // The built-in opaque lighting shaders need UVs, while imported meshes use vertex colors.
+  var shader=Shader.Find("Standard")??Shader.Find("Legacy Shaders/Diffuse")??Shader.Find("Legacy Shaders/VertexLit");
+  if(shader==null||!shader.isSupported){
+   Debug.LogWarning("[Climber] Lit shader unavailable");
+   return MakeInk();
+  }
+  var material=new Material(shader);
+  if(material.HasProperty("_Glossiness"))material.SetFloat("_Glossiness",.09f);
+  if(material.HasProperty("_Metallic"))material.SetFloat("_Metallic",0);
+  if(material.HasProperty("_Color"))material.color=new Color(.88f,.87f,.85f,1);
+  var colors=mesh.colors32;int count=colors.Length/3;
+  int tile=custom?4:12,cols=Mathf.CeilToInt(Mathf.Sqrt(count)),width=cols*tile;
+  var tex=new Texture2D(width,width,TextureFormat.RGBA32,false);
+  fabrics.Add(tex);tex.filterMode=FilterMode.Point;tex.wrapMode=TextureWrapMode.Clamp;
+  var pixels=new Color32[width*width];var uv=new Vector2[colors.Length];
+  var rng=new System.Random(4907);
+  for(int i=0;i<count;i++){
+   int x=i%cols*tile,y=i/cols*tile,j=i*3;
+   uv[j]=new Vector2(x+1.5f,y+1.5f)/width;
+   uv[j+1]=new Vector2(x+tile-1.5f,y+1.5f)/width;
+   uv[j+2]=new Vector2(x+1.5f,y+tile-1.5f)/width;
+   Color a=colors[j],b=colors[j+1],c=colors[j+2];
+   for(int v=0;v<tile;v++)for(int u=0;u<tile;u++){
+    float f=Mathf.Clamp01((u-1f)/(tile-3)),g=Mathf.Clamp01((v-1f)/(tile-3));
+    Color paint=a+(b-a)*f+(c-a)*g;
+    if(!custom){
+     float wear=rng.Next(100);
+     paint*=wear<6?.57f:wear<17?.77f:wear>96?1.24f:1;
+     if((u==1||v==1)&&wear>77)paint=Color.Lerp(paint,new Color(.47f,.42f,.34f),.25f);
+    }
+    paint.a=1;pixels[(y+v)*width+x+u]=paint;
+   }
+  }
+  mesh.uv=uv;tex.SetPixels32(pixels);tex.Apply(false,true);material.mainTexture=tex;
+  return material;
+ }
  Transform Part(string name,Mesh mesh){
   owned.Add(mesh);
   var obj=new GameObject(name);obj.layer=body.gameObject.layer;
   obj.transform.SetParent(rig.transform,false);
   obj.AddComponent<MeshFilter>().sharedMesh=mesh;
-  obj.AddComponent<MeshRenderer>().sharedMaterial=ink;
+  var renderer=obj.AddComponent<MeshRenderer>();
+  var mat=name=="Hand"?MakeInk():Fabric(mesh,name=="Body mesh");
+  mats.Add(mat);renderer.sharedMaterial=mat;
+  renderer.receiveShadows=true;renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+  renderer.lightProbeUsage=UnityEngine.Rendering.LightProbeUsage.BlendProbes;
   return obj.transform;
  }
  static string FolderFor(string path,string key){
@@ -457,39 +574,17 @@ class ClimberView:MonoBehaviour{
   l.rotation=Quaternion.FromToRotation(w.position-l.position,target-l.position)*l.rotation;
  }
  readonly List<Material> mats=new List<Material>();
- void Lit(Renderer item){
-  item.gameObject.layer=body.gameObject.layer;
-  var materials=item.sharedMaterials;
-  for(int j=0;j<materials.Length;j++){
-   var old=materials[j];if(old==null)continue;
-   var tex=old.HasProperty("_BaseMap")?old.GetTexture("_BaseMap"):old.HasProperty("_MainTex")?old.GetTexture("_MainTex"):null;
-   var sh=Shader.Find("Unlit/Texture")??Shader.Find("Sprites/Default")??Shader.Find("UI/Default");
-   if(tex!=null&&sh!=null){
-    var mat=new Material(sh);mat.mainTexture=tex;
-    if(mat.HasProperty("_Color"))mat.color=Color.white;
-    mats.Add(mat);materials[j]=mat;continue;
-   }
-   var fallback=Shader.Find("Unlit/Color")??Shader.Find("Sprites/Default")??Shader.Find("UI/Default");
-   if(fallback==null)continue;
-   var flat=new Material(fallback);mats.Add(flat);
-   var key=old.name.ToLowerInvariant();
-   bool detail=key.Contains("eye")||key.Contains("black")||key.Contains("pupil")||key.Contains("face");
-   Color tint=old.HasProperty("_BaseColor")?old.GetColor("_BaseColor"):old.HasProperty("_Color")?old.color:Color.white;
-   if(tint.maxColorComponent<.12f||Mathf.Min(tint.r,tint.g,tint.b)>.94f)tint=detail?new Color(.12f,.09f,.17f):new Color(.9f,.75f,.63f);
-   tint.a=1f;if(flat.HasProperty("_Color"))flat.color=tint;materials[j]=flat;
-  }
-  item.sharedMaterials=materials;
- }
  void Clear(){
+  foreach(var tex in fabrics)Destroy(tex);fabrics.Clear();
   foreach(var m in mats)Destroy(m);mats.Clear();Array.Clear(upper,0,2);
   if(rig!=null){rig.SetActive(false);Destroy(rig);}
   foreach(var mesh in owned)Destroy(mesh);owned.Clear();
   Array.Clear(props,0,2);Array.Clear(shownKind,0,2);
   Array.Clear(legs,0,2);Array.Clear(arms,0,4);Array.Clear(hands,0,2);
  }
- void OnDestroy(){Clear();if(ink!=null)Destroy(ink);}
+ void OnDestroy(){Clear();if(nameCanvas!=null)Destroy(nameCanvas.gameObject);}
  void Rebuild(string raw){
-  Clear();if(ink==null)ink=MakeInk();
+  Clear();
   rig=new GameObject("WK_Climber");rig.transform.SetParent(transform,false);
   var parts=raw.Split('|');var model=parts[0];
   var shared=KnucklePanel.Avatar(peer);if(shared==null&&!Looks.files.ContainsKey(model))model="rust";
@@ -525,7 +620,7 @@ class ClimberView:MonoBehaviour{
    try{
     string raw=peer==0?Looks.choice+"|"+Looks.Hand(0)+"|"+Looks.Hand(1):Looks.Read(peer).Split('|')[0];
     var stamp=raw+(KnucklePanel.Avatar(peer)!=null?"#ready":"");if(appearance!=stamp){Rebuild(raw);appearance=stamp;}
-    if(peer!=0&&SteamClient.IsValid){string n=new Friend((SteamId)peer).Name;if(!string.IsNullOrWhiteSpace(n))nickname=n;}
+    if(peer!=0&&SteamClient.IsValid){string n=new Friend((SteamId)peer).Name;if(!string.IsNullOrWhiteSpace(n))nickname=n.Replace('\n',' ').Replace('\r',' ');}
    }catch(Exception e){Debug.LogWarning("[Climber] "+e.Message);sample+=4;}
   }
   if(rig==null)return;
@@ -560,12 +655,44 @@ class ClimberView:MonoBehaviour{
    Bend(i,root.TransformPoint(end));
    if(hands[i]!=null){hands[i].localPosition=end;if(peer==0)hands[i].rotation=Quaternion.Euler(0,180,0);else if(cam!=null)hands[i].rotation=cam.transform.rotation;}
   }
+  if(peer!=0)UpdateLabel(cam);
  }
- void OnGUI(){
-  if(peer==0||!Looks.show||Event.current.type!=EventType.Repaint||rig==null||body==null||!body.gameObject.activeInHierarchy||string.IsNullOrEmpty(nickname))return;
-  var cam=Camera.main;if(cam==null)return;
-  var p=cam.WorldToScreenPoint(body.position+Vector3.up*(height*.55f+.06f));if(p.z<.15f||p.z>35)return;
+ Canvas nameCanvas;
+ TMPro.TextMeshProUGUI nameLabel,shade;
+ void OnDisable(){if(nameCanvas!=null)nameCanvas.enabled=false;}
+ void UpdateLabel(Camera cam){
   var panel=KnucklePanel.HudOwner;
-  if(panel!=null)panel.DrawPeerName(p,nickname);
+  Vector3 p=cam==null?Vector3.zero:cam.WorldToScreenPoint(body.position+Vector3.up*(height*.55f+.06f));
+  if(!Looks.show||p.z<.15f||p.z>35||panel==null||string.IsNullOrWhiteSpace(nickname)){
+   if(nameCanvas!=null)nameCanvas.enabled=false;
+   return;
+  }
+  if(nameCanvas==null){
+   nameCanvas=new GameObject("Climber callsign",typeof(RectTransform),typeof(Canvas)).GetComponent<Canvas>();
+   nameCanvas.renderMode=RenderMode.ScreenSpaceOverlay;
+   nameCanvas.sortingOrder=4;
+   TMPro.TextMeshProUGUI Label(Color color){
+    var label=new GameObject("Nickname",typeof(RectTransform)).AddComponent<TMPro.TextMeshProUGUI>();
+    label.transform.SetParent(nameCanvas.transform,false);
+    label.rectTransform.anchorMin=label.rectTransform.anchorMax=Vector2.zero;
+    label.rectTransform.pivot=new Vector2(.5f,0);
+    label.rectTransform.sizeDelta=new Vector2(370,45);
+    label.alignment=TMPro.TextAlignmentOptions.Center;
+    label.raycastTarget=false;label.richText=false;label.color=color;
+    label.enableAutoSizing=true;label.fontSizeMin=13;
+    return label;
+   }
+   shade=Label(new Color(0,0,0,.95f));nameLabel=Label(Color.white);
+  }
+  if(nameLabel.text!=nickname||nameLabel.font==null){
+   var face=panel.NameFace(nickname);
+   if(face==null){nameCanvas.enabled=false;return;}
+   shade.font=nameLabel.font=face;
+   shade.text=nameLabel.text=nickname;
+  }
+  nameCanvas.enabled=true;
+  nameLabel.fontSizeMax=shade.fontSizeMax=Mathf.Clamp(Screen.height/41f,19,34);
+  nameLabel.rectTransform.anchoredPosition=new Vector2(Mathf.Round(p.x),Mathf.Round(p.y));
+  shade.rectTransform.anchoredPosition=nameLabel.rectTransform.anchoredPosition+new Vector2(2,-2);
  }
 }

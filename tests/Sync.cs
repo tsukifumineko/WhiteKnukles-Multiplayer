@@ -62,6 +62,19 @@ public partial class KnucklePanel {
   Check(RunChecks.CanReach(false,.2f,15)&&!RunChecks.CanReach(true,.2f,15)&&!RunChecks.CanReach(false,6,1)&&!RunChecks.CanReach(false,.1f,20));
   Check(RunChecks.CanTake(false,true,1,1)&&!RunChecks.CanTake(false,true,1,2)&&!RunChecks.CanTake(true,false,0,1));
   System.Console.WriteLine("Geometry, gate distance, stale/dead peers and inventory ownership OK");
+  var stamp=Guid.NewGuid().ToByteArray();
+  var frame=new List<WorldFrame.Node>{
+   new WorldFrame.Node{key=111,flags=11,pose=new float[]{-1,2,3,4,5,6,1,1,1}},
+   new WorldFrame.Node{key=112,flags=4},new WorldFrame.Node{key=113,flags=0}};
+  byte[] payload=WorldFrame.Pack(stamp,21,frame);
+  Check(WorldFrame.Read(payload,stamp,out int level,out var parts)&&level==21&&parts.Count==3&&parts[0].pose[0]==-1&&parts[1].flags==4&&parts[2].flags==0);
+  Check(!WorldFrame.Read(payload,Guid.NewGuid().ToByteArray(),out _,out _));
+  for(int i=0;i<payload.Length;i++)Check(!WorldFrame.Read(payload.Take(i).ToArray(),stamp,out _,out _));
+  frame.Add(frame[0]);Check(!WorldFrame.Read(WorldFrame.Pack(stamp,21,frame),stamp,out _,out _));
+  frame.RemoveAt(3);frame[0].pose[2]=float.NaN;
+  Check(!WorldFrame.Read(WorldFrame.Pack(stamp,21,frame),stamp,out _,out _));
+  Check(!RunChecks.CanRelease(0,1,1)&&!RunChecks.CanRelease(3,3,2)&&RunChecks.CanRelease(3,2,2)&&!RunChecks.CanRelease(2,0,0));
+  Console.WriteLine("Room frames, stale runs, partial packets, duplicate IDs, invalid poses and gate waiting OK");
   var team=new ulong[]{11,12,13};
   Check(!ReadyGate.Allows(11,3,team,x=>x==12));
   Check(ReadyGate.Allows(11,3,team,x=>x!=11));

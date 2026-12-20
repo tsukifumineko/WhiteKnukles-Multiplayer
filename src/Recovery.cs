@@ -18,7 +18,7 @@ public partial class KnucklePanel {
  }
  // Keep the native Kill cleanup, but skip the single-player game-over transition.
  static bool OnDefeat(){
-  if(!active||!WorldReady()||session.Id.Value==0||session.MemberCount<2)return true;
+  if(!active||!WorldReady()||CL_GameManager.IsLoading()||CL_GameManager.gMan==null||CL_GameManager.gMan.isPaused||ENT_Player.GetPlayer()==null||!ENT_Player.GetPlayer().IsDead()||session.Id.Value==0||session.MemberCount<2)return true;
   fallen=observer=true;watching=0;
   Notice("Waiting for a teammate to reach a gate");
   return false;
@@ -60,9 +60,10 @@ public partial class KnucklePanel {
    if(dist<best){best=dist;near=pair.Value.body;}
   }
   if(near==null||best>16)return;
-  GatePulse(key,near.position);
+  GatePulse(key,near.position,gate.position);
  }
- static void GatePulse(int key,Vector3 position){
+ static void GatePulse(int key,Vector3 position,Vector3 gatePoint){
+  if(Master&&!rallies.ContainsKey(key))rallies[key]=new Rally{point=gatePoint};
   if(!Master||token==null||!reached.Add(key))return;
   Vector3 spawn=position+Vector3.up*.15f;
   using var m=new System.IO.MemoryStream();using var w=new System.IO.BinaryWriter(m);
@@ -72,6 +73,7 @@ public partial class KnucklePanel {
  static void RecoveryTick(float now){
   if(CL_GameManager.IsLoading()||CL_GameManager.gMan==null)return;
   ScanGates(now);
+  CheckGates();
   if(!Master){
    if(now<checkRestart)return;checkRestart=now+.5f;
    var msg=(session.GetData("wk_restart")??"").Split(':');

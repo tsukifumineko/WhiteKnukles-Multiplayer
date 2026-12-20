@@ -136,6 +136,8 @@ public partial class KnucklePanel {
  Hook(typeof(CL_SaveManager),"DeleteSessionSave","Protect");
  Hook(AccessTools.TypeByName("SteamManager+SteamLeaderboardApi"),"PlaceScore","Score");
  Hook(typeof(WorldLoader),"Initialize","ApplyRunSeed");
+ Hook(typeof(WorldLoader),"LoadUnload","StreamHeight");
+ Hook(typeof(WorldLoader),"GetClosestLevelToPosition","StreamPosition");
  Hook(typeof(CL_GameManager),"GetSeededRandom","SharedRandom");
  Hook(typeof(M_Level),"Initialize","LevelTrace");
  Hook(typeof(UT_RandomTransform),"Randomize","RandomStart","RandomEnd");
@@ -143,31 +145,103 @@ public partial class KnucklePanel {
  RouteHooks();
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 6.0.4 ready (route HUD, ready gate)");
+ Debug.Log("[KnucklePanel] Coop 6.0.5 ready (route HUD, ready gate)");
+ }
+ // The loader selects its active level from the local player's position even when
+ // Camera.main follows a different climber. Do not move the dead player's body.
+ static bool SpectatorPoint(out Vector3 point){
+  point=default;
+  if(!observer||!active||watching==0||!peers.TryGetValue(watching,out var peer)||
+     peer.body==null||peer.dead||Time.unscaledTime-peer.last>=4)return false;
+  point=peer.target;return true;
+ }
+ static void StreamHeight(ref float __0,bool __1){
+  if(!__1&&SpectatorPoint(out var point))__0=point.y;
+ }
+ static void StreamPosition(ref Vector3 __0){
+  if(!SpectatorPoint(out var point))return;
+  var p=ENT_Player.GetPlayer();
+  if(p!=null&&(__0-p.transform.position).sqrMagnitude<.0001f)__0=point;
  }
  public class DiskHUD:MonoBehaviour{
+ Transform focus;
+ void OnEnable(){Camera.onPreCull+=BeforeRender;}
+ void OnDisable(){Camera.onPreCull-=BeforeRender;}
+ void BeforeRender(Camera cam){
+  if(!active||!observer||focus==null||cam==null||cam!=Camera.main||!WorldReady()||CL_GameManager.IsLoading())return;
+  Follow(cam);
+ }
  void Update(){
  if(active&&Master&&Input.GetKeyDown(KeyCode.F6))RequestRestart();
  if(soloOffer&&Input.GetKeyDown(KeyCode.F9)){soloConfirmed=true;soloOffer=false;}
  }
  void LateUpdate(){
- if(!observer||!active||!WorldReady()||CL_GameManager.IsLoading()||CL_GameManager.gMan==null||CL_GameManager.gMan.isPaused)return;
+ if(!observer||!active||!WorldReady()||CL_GameManager.IsLoading()||CL_GameManager.gMan==null){focus=null;return;}
  var p=ENT_Player.GetPlayer();
- if(p!=null&&!p.IsMoveLocked()){p.Lock();p.LockInteraction();}
- var focus=Watch(Input.GetKeyDown(KeyCode.Tab));
- var cam=Camera.main;
+ bool paused=CL_GameManager.gMan.isPaused;
+ if(!paused&&p!=null&&!p.IsMoveLocked()){p.Lock();p.LockInteraction();}
+ focus=Watch(!paused&&Input.GetKeyDown(KeyCode.Tab));
+ Follow(Camera.main);
+ }
+ void Follow(Camera cam){
  if(focus!=null&&cam!=null){
  var aim=focus.position+Vector3.up*.45f;
  var eye=aim-focus.forward*2.6f+Vector3.up*.8f;
- if(Physics.Linecast(aim,eye,out var hit,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))eye=hit.point+hit.normal*.15f;
+ Vector3 delta=eye-aim;
+ float radius=Mathf.Clamp(cam.nearClipPlane*1.5f,.14f,.42f);
+ if(Physics.SphereCast(aim,radius,delta.normalized,out var hit,delta.magnitude,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
+  eye=aim+delta.normalized*Mathf.Max(.08f,hit.distance-.05f);
  if((eye-aim).sqrMagnitude>.01f)cam.transform.SetPositionAndRotation(eye,Quaternion.LookRotation(aim-eye));
  }
  }
- void OnGUI(){
- if(soloOffer)GUI.Box(new UnityEngine.Rect(Screen.width/2-330,80,660,34),"F9    Leave solo without saving and join the host");
- if(observer&&active)GUI.Box(new UnityEngine.Rect(Screen.width/2-185,Screen.height-90,370,34),watching==0?"NO LIVING PLAYERS":"SPECTATING   /   "+ShortLabel(new Friend((SteamId)watching).Name,22)+"   [TAB]");
- if(active&&Master&&CL_GameManager.gMan!=null&&(fallen||CL_GameManager.gMan.isPaused||restartUntil>Time.realtimeSinceStartup)&&GUI.Button(new UnityEngine.Rect(Screen.width/2-110,Screen.height-51,220,38),restartUntil>Time.realtimeSinceStartup?"CONFIRM RESTART   [F6]":"RESTART   [F6]"))RequestRestart();
- if(Time.realtimeSinceStartup<until)GUI.Box(new UnityEngine.Rect(Screen.width/2-195,Screen.height-135,390,34),notice);}
+ }
+ static bool leavingRun;
+ static void BeforeMenu(){
+  if(!active||driver==null)return;
+  leavingRun=true;
+  try{driver.ExitLobby();}finally{leavingRun=false;}
+ }
+ static void LeaveRun(){
+  if(!active||CL_GameManager.gMan==null)return;
+  var gm=CL_GameManager.gMan;
+  BeforeMenu();
+  if(gm.isPaused)gm.UnPause();
+  Time.timeScale=1;CL_GameManager.gamemode=null;gm.LoadScene("Main-Menu",false);
+ }
+ static bool PauseKill(){
+  if(!active||CL_GameManager.gMan==null||!CL_GameManager.gMan.isPaused)return true;
+  LeaveRun();return false;
+ }
+ static bool PauseState(string __0)=>__0!="die"||PauseKill();
+ void DrawRecovery(){
+  bool prompt=soloOffer,paused=active&&CL_GameManager.gMan!=null&&CL_GameManager.gMan.isPaused;
+  bool buttons=active&&(paused||fallen||restartUntil>Time.realtimeSinceStartup);
+  bool watch=active&&observer;
+  string info=Time.realtimeSinceStartup<until?notice:active?gateStatus:"";
+  if(!prompt&&!buttons&&!watch&&string.IsNullOrEmpty(info))return;
+  if(type==null)InitSkin();
+  var old=GUI.matrix;var tint=GUI.color;int depth=GUI.depth;
+  float scale=Mathf.Min(Screen.width/580f,Mathf.Clamp(Screen.height/1080f,.8f,1.5f));
+  int h=14+(watch?51:0)+(buttons?46:0)+(string.IsNullOrEmpty(info)?0:32)+(prompt?32:0);
+  try{
+   GUI.depth=-90;
+   GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-540*scale)/2),Screen.height-h*scale-16,0),Quaternion.identity,new Vector3(scale,scale,1));
+   HudPlate(0,0,540,h,0x3D3B3B);
+   int y=7;
+   if(watch){
+    Text(15,y,155,39,"SPECTATING",21,paper,true);
+    string target=watching==0?"NO LIVING PLAYERS":ShortLabel(new Friend((SteamId)watching).Name,24);
+    Text(175,y,248,39,target,18,paper,false,1);
+    HudPlate(437,y+5,88,30,0x891A19);Text(437,y+5,88,30,"TAB  >",15,paper,false,1);
+    Fill(15,y+43,510,2,paper);y+=51;
+   }
+   if(prompt){Text(15,y,510,30,"F9   LEAVE SOLO WITHOUT SAVING AND JOIN HOST",15,paper,false,1);y+=32;}
+   if(!string.IsNullOrEmpty(info)){Text(15,y,510,30,info,16,dim,false,1);y+=32;}
+   if(buttons){
+    if(Master&&Btn(15,y+3,250,38,restartUntil>Time.realtimeSinceStartup?"CONFIRM RESTART  [F6]":"RESTART  [F6]",1))RequestRestart();
+    if(Btn(Master?275:145,y+3,250,38,"LEAVE RUN",2))LeaveRun();
+   }
+  }finally{GUI.matrix=old;GUI.color=tint;GUI.depth=depth;}
  }
  static Dictionary<int,int> used=new Dictionary<int,int>();
  static Dictionary<int,UT_ItemRecharger> stations=new Dictionary<int,UT_ItemRecharger>();
@@ -198,7 +272,7 @@ public partial class KnucklePanel {
  ResetItems();
  used.Clear();stations.Clear();keys.Clear();spins.Clear();grants.Clear();beasts.Clear();hits.Clear();
  recoverUntil=0;huntEvents.Clear();supplies.Clear();opened.Clear();holders.Clear();grabbing=owners="";
- gates.Clear();corrections.Clear();phaseData=null;
+ ResetGates();corrections.Clear();phaseData=null;
  request=snapshot=lastHit=ack="";refill=null;
  }
  static int runSeed;
@@ -276,7 +350,6 @@ public partial class KnucklePanel {
  __instance.SetTarget(t);__instance.SetTargetPosition(t.position);
  }
  static void WorldTick(Lobby l){
- CheckGates();
  Phase(l);
  if(members>1&&beasts.Count!=0)Grabs(l);
  if(Master){
@@ -312,7 +385,7 @@ public partial class KnucklePanel {
  static string played="";
  static bool Playing()=>!observer;
  static void Disconnect(){
- if(fallen&&WorldReady()){var p=ENT_Player.GetPlayer();if(p!=null)p.Revive();}ClearRecovery();
+ if(fallen&&WorldReady()&&!leavingRun){var p=ENT_Player.GetPlayer();if(p!=null)p.Revive();}ClearRecovery();
  if(active)ResetItems();
  if(observer){var p=ENT_Player.GetPlayer();if(p!=null){p.UnLock();p.UnlockInteraction();}}
  active=observer=soloOffer=soloConfirmed=false;leaderId=0;session=default;members=0;
@@ -332,6 +405,9 @@ public partial class KnucklePanel {
  huntEvents[f.Id.Value]=value;
  }
  static void WorldHooks(){
+ Hook(typeof(UT_GameStateController),"LoadMainMenu","BeforeMenu");
+ Hook(typeof(UT_GameStateController),"KillPlayer","PauseKill");
+ Hook(typeof(CL_GameManager),"ChangeState","PauseState");
  Hook(typeof(CL_GameManager),"Die","OnDefeat");
  Hook(typeof(UT_FaceController),"StartHunt",null,"HuntSignal");
  Hook(typeof(UT_SPT_Spawner),"Start",null,"IndexSupply");
