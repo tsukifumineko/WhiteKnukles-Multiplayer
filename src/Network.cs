@@ -65,7 +65,7 @@ public partial class KnucklePanel {
    if(create){
     if(!lobby.SetData("wk_protocol",Protocol)||!lobby.SetData("name",input)||!lobby.SetData("wk_visibility",friends?"friends":"public")||
        !(friends?lobby.SetFriendsOnly():lobby.SetPublic())||!lobby.SetJoinable(true))throw new IOException("Failed to configure Steam lobby");
-   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need version 6.0.2");
+   }else if(lobby.GetData("wk_protocol")!=Protocol)throw new IOException("All players need a compatible build (6.0.2 or 6.0.3)");
    live=lobby;next=refresh=syncNext=0;status="";open=InMenu();
    SyncLobby(live);
   }catch(Exception e){
@@ -227,18 +227,21 @@ public partial class KnucklePanel {
  static readonly Dictionary<int,int> kinds=new Dictionary<int,int>();
  static readonly Dictionary<int,string> catalog=new Dictionary<int,string>();
  static readonly HashSet<int> pendingDrop=new HashSet<int>();
- static readonly Dictionary<int,Sprite> icons=new Dictionary<int,Sprite>();
- static bool indexedIcons;
+ static bool indexedProps;
  internal static int HeldKind(ulong id,int side)=>peers.TryGetValue(id,out var p)?(side==0?p.leftKind:p.rightKind):0;
- static void CacheIcon(Item item){
-  if(item?.normalSprite!=null&&!string.IsNullOrEmpty(item.prefabName))icons[Kind(item.prefabName)]=item.normalSprite;
- }
- internal static Sprite HeldIcon(int kind){
-  if(!icons.ContainsKey(kind)&&!indexedIcons){
-   indexedIcons=true;
-   foreach(var obj in Resources.FindObjectsOfTypeAll<Item_Object>())if(obj!=null)CacheIcon(obj.itemData);
+ internal static Item_Object HeldSource(int kind){
+  if(!catalog.ContainsKey(kind)&&!indexedProps){
+   indexedProps=true;
+   foreach(var obj in Resources.FindObjectsOfTypeAll<Item_Object>()){
+    var n=obj==null?null:obj.itemData?.prefabName;
+    if(!string.IsNullOrEmpty(n))catalog[Kind(n)]=n;
+   }
   }
-  icons.TryGetValue(kind,out var icon);return icon;
+  if(!catalog.TryGetValue(kind,out var name))return null;
+  var prefab=CL_AssetManager.GetItemObjectPrefab(name);
+  if(prefab!=null)return prefab;
+  foreach(var obj in items.Values)if(obj!=null&&obj.itemData?.prefabName==name)return obj;
+  return null;
  }
  static int Kind(string value){
   unchecked{int k=5381;foreach(char c in value)k=k*33+c;return k;}
@@ -246,7 +249,7 @@ public partial class KnucklePanel {
  static void BindItem(Item_Object obj,int key){
   if(items.TryGetValue(key,out var old)&&!ReferenceEquals(old,null)&&old!=obj)itemKeys.Remove(old);
   items[key]=obj;itemKeys[obj]=key;
-  CacheIcon(obj.itemData);
+
   var name=obj.itemData?.prefabName;
   if(string.IsNullOrEmpty(name))return;
   kinds[key]=Kind(name);catalog[kinds[key]]=name;
@@ -356,7 +359,7 @@ public partial class KnucklePanel {
  }
  static void ResetItems(){
   foreach(var k in hidden)if(items.TryGetValue(k,out var item)&&item!=null)item.gameObject.SetActive(true);
-  icons.Clear();indexedIcons=false;early.Clear();carried.Clear();kinds.Clear();catalog.Clear();pendingDrop.Clear();
+  indexedProps=false;early.Clear();carried.Clear();kinds.Clear();catalog.Clear();pendingDrop.Clear();
   drops.Clear();pendingBoxes.Clear();hidden.Clear();heldHere.Clear();ownersByItem.Clear();items.Clear();itemKeys.Clear();
  }
 }

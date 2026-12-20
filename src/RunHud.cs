@@ -10,7 +10,7 @@ public partial class KnucklePanel {
  float hudNext,hudRetry;
  int hudMode,hudTint;
  bool hudReady;
- string hudLobby="",hudPeople="",hudMap="",hudLocation="",hudState="",lastReport="",hudRun="";
+ string hudLobby="",hudPeople="",hudLocation="",hudState="",lastReport="",hudRun="";
  readonly List<string> hudRows=new List<string>();
  static string ShortLabel(string name,int max){
   string value=(name??"").Replace('\n',' ').Replace('\r',' ').Replace('\t',' ').Replace('|',' ').Trim();
@@ -42,7 +42,10 @@ public partial class KnucklePanel {
   Debug.Log("[KnucklePanel] Route "+mapCode+" room "+room.name+" geometry "+geometry);
   return geometry;
  }
+ internal static KnucklePanel HudOwner;
+ string hudSlot="",hudArea="",hudSeed="",hudRoute="",hudRooms="",hudGeo="";
  void HudTick(float now){
+  HudOwner=this;
   if(Input.GetKeyDown(KeyCode.F7))hudMode=(hudMode+1)%3;
   if(now<hudNext&&hudRun==epoch)return;
   hudNext=now+.65f;
@@ -78,8 +81,9 @@ public partial class KnucklePanel {
    }
    hudLobby=ShortLabel(live.GetData("name"),30);if(hudLobby=="")hudLobby="White Knuckle";
    hudPeople="PLAYERS  "+count+" / 8";
-   hudMap="SEED  "+runSeed+"    /    ROUTE  "+code+"    /    "+mapLength+" ROOMS    /    GEO  "+geo;
-   hudLocation="ROOM  "+slot+(total>0?" / "+total:"")+"     "+ShortLabel(label,42)+(area==""?"":"    ·    "+area);
+   hudSlot="ROOM  "+slot+(total>0?" / "+total:"");
+   hudLocation=ShortLabel(label,42);hudArea=area;
+   hudSeed=runSeed.ToString();hudRoute=code;hudRooms=mapLength.ToString();hudGeo=geo;
    hudState=Master&&!routeReady?"SENDING MAP":bad?"MISMATCH":walls?"CHECK GEO":count==1?"SOLO":confirmed==count?"MATCH  "+confirmed+"/"+count:"WAIT  "+confirmed+"/"+count;
    hudTint=bad||walls?0xFF5454:hudState.StartsWith("MATCH")?0x91E6AE:0xF5C370;
    if(!hudReady){
@@ -90,25 +94,58 @@ public partial class KnucklePanel {
    hudReady=true;
   }catch(Exception e){hudNext=now+4;Debug.LogWarning("[KnucklePanel] HUD "+e.Message);}
  }
+ void HudPlate(int x,int y,int w,int h,int edge){
+  Fill(x,y,w,h,edge);
+  float span=Mathf.Min(1f,580f*h/(335f*w));
+  GUI.DrawTextureWithTexCoords(new Rect(x+2,y+2,w-4,h-4),plate,new Rect(0,.5f-span/2,1,span));
+ }
+ internal void DrawPeerName(Vector3 point,string name){
+  if(type==null)InitSkin();
+  string nick=ShortLabel(name,26);
+  int size=Mathf.Clamp(Mathf.RoundToInt(Screen.height/54f),16,28);
+  int w=Mathf.Clamp(nick.Length*size*2/3+26,74,360),h=size+14;
+  int x=Mathf.RoundToInt(point.x-w*.5f),y=Mathf.RoundToInt(Screen.height-point.y)-h;
+  var tint=GUI.color;int depth=GUI.depth;
+  try{
+   GUI.depth=-65;
+   Text(x+10,y+2,w-16,h,nick,size,0x050505,false,1);
+   Text(x+8,y,w-16,h,nick,size,paper,false,1);
+  }finally{GUI.color=tint;GUI.depth=depth;}
+ }
  void DrawRunHud(){
   if(!active||!WorldReady()||!hudReady||hudRun!=epoch||hudMode==2||Event.current.type!=EventType.Repaint)return;
-  int height=84+(hudMode==1?hudRows.Count*21:0);
-  float scale=Mathf.Min(Screen.width/680f,Mathf.Clamp(Screen.height/1080f,.8f,1.5f));
+  int height=106+(hudMode==1?6+hudRows.Count*23:0);
+  float scale=Mathf.Min(Screen.width/704f,Mathf.Clamp(Screen.height/1080f,.8f,1.5f));
   var old=GUI.matrix;var tint=GUI.color;int depth=GUI.depth;
   try{
    GUI.depth=-80;
    if(type==null)InitSkin();
-   GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-620*scale)/2),9,0),Quaternion.identity,new Vector3(scale,scale,1));
-   GUI.color=new Color(.025f,.025f,.03f,.91f);
-   GUI.DrawTexture(new Rect(0,0,620,height),Texture2D.whiteTexture);GUI.color=Color.white;
-   Fill(0,0,4,height,hot);Fill(14,32,592,1,0x53504E);
-   Text(16,3,278,27,hudLobby,18,paper,true);
-   Text(298,4,126,25,hudPeople,14,dim,false,1);
-   Text(432,4,131,25,hudState,16,hudTint,true,2);
-   Text(572,4,34,25,"F7",13,dim,false,2);
-   Text(16,34,590,24,hudLocation,15,paper);
-   Text(16,57,590,22,hudMap,14,dim);
-   if(hudMode==1)for(int i=0;i<hudRows.Count;i++)Text(16,81+i*21,590,21,hudRows[i],13,paper);
+   GUI.matrix=Matrix4x4.TRS(new Vector3(Mathf.Round((Screen.width-660*scale)/2),9,0),Quaternion.identity,new Vector3(scale,scale,1));
+   HudPlate(0,0,660,height,0x383838);
+   Text(16,4,283,31,hudLobby,22);
+   Text(308,5,148,30,hudPeople,15,dim,false,1);
+   HudPlate(464,7,132,25,hudTint==0xFF5454?hot:0x791313);
+   Text(470,7,120,25,hudState,15,hudTint==0xFF5454?0xFF5353:paper,false,1);
+   HudPlate(604,7,40,25,0x535353);
+   Text(604,7,40,25,"F7",14,paper,false,1);
+   Fill(16,37,628,2,paper);
+   HudPlate(16,45,138,26,0x901616);
+   Text(21,45,128,26,hudSlot,15,paper,false,1);
+   Text(168,44,318,27,hudLocation,17);
+   Text(490,44,154,27,hudArea,15,dim,false,2);
+   Fill(16,77,628,1,0x444444);
+   void Field(int x,int offset,int width,string key,string value){
+    Text(x,79,offset,23,key,14,dim);
+    Text(x+offset,79,width,23,value,14);
+   }
+   Field(16,44,108,"SEED",hudSeed);
+   Field(192,54,93,"ROUTE",hudRoute);
+   Field(363,54,62,"ROOMS",hudRooms);
+   Field(514,36,94,"GEO",hudGeo);
+   if(hudMode==1){
+    Fill(16,105,628,1,0x901616);
+    for(int i=0;i<hudRows.Count;i++)Text(16,108+i*23,628,23,hudRows[i],14,paper);
+   }
   }finally{GUI.matrix=old;GUI.color=tint;GUI.depth=depth;}
  }
 }

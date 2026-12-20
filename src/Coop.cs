@@ -143,7 +143,7 @@ public partial class KnucklePanel {
  RouteHooks();
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
- Debug.Log("[KnucklePanel] Coop 6.0.2 ready (route HUD, ready gate)");
+ Debug.Log("[KnucklePanel] Coop 6.0.3 ready (route HUD, ready gate)");
  }
  public class DiskHUD:MonoBehaviour{
  Transform focus;float nextFind;

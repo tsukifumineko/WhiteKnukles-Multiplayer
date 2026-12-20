@@ -2,16 +2,16 @@
 
 **English** · [Русский](README.ru.md) · [Report a bug](https://github.com/tsukifumineko/WhiteKnukles-Multiplayer/issues)
 
-**6.0.2 · Standalone Steam co-op for White Knuckle**
+**6.0.3 · Standalone Steam co-op for White Knuckle**
 
 Open **Multiplayer** directly below **Play**. Invite friends, choose a climber and start a campaign together. The menu uses the game's own typefaces. Steam handles the lobby and peer connections. BepInEx is the only mod dependency.
 
 > **Experimental release.** Everyone must run the same version. Test a checkpoint together before a long climb and keep backups. Each player needs a local copy. Version 6 cannot connect to versions 4 or 5.
-## 6.0.2
+## 6.0.3
 
 All guests must select **Ready up** before the host can start or continue. Use **F7** to cycle between the top bar, player details and hidden mode. **ROUTE** identifies the initial room list. **GEO** samples large stationary colliders on entry. Compare GEO only in the same room. **CHECK GEO** can also appear when a door changes state.
 
-Install 6.0.2 on every PC and start a new campaign. Guests use the host’s initial room list. To hand over a world item, drop it from your backpack and let your teammate pick it up. Separate inventories and local item attributes still apply.
+Install 6.0.3 on every PC and start a new campaign. Guests use the host’s initial room list. To hand over a world item, drop it from your backpack and let your teammate pick it up. Separate inventories and local item attributes still apply.
 
 ### Add colors to an OBJ
 
@@ -34,7 +34,7 @@ The importer samples the PNG at UV coordinates and stores vertex colors in a loc
 
 ## What syncs
 
-Other players see the item sprite above each occupied palm when the game provides one. Players exchange body and hand positions, appearance and knockout state. The host tracks supported ammo stations and loot boxes. Recognized world items send pickup and drop events. Inventory contents remain personal. Simultaneous pickups, generated items and moving platforms can still diverge. Enemy targeting and rescue events are experimental. Enemy movement, damage and physics are not fully synchronized.
+Remote players hold 3D item meshes at the wrist without an extra glove overlay. Items without a local mesh stay hidden. Players exchange body and hand positions, appearance and knockout state. The host tracks supported ammo stations and loot boxes. Recognized world items send pickup and drop events. Inventory contents remain personal. Simultaneous pickups, generated items and moving platforms can still diverge. Enemy targeting and rescue events are experimental. Enemy movement, damage and physics are not fully synchronized.
 
 ## Install on every PC
 
@@ -44,7 +44,7 @@ Target game build **27525408** · Steam · Windows x64 or Proton
 2. Select [**Install with Mod Manager**](https://thunderstore.io/c/white-knuckle/p/tsukifumineko/WhiteKnukles_Multiplayer/) and accept BepInExPack. Choose **Start modded**.
 3. For manual installation instead, install **BepInEx 5 x64** and copy only `plugins/KnucklePanel.dll` into `BepInEx/plugins/`. On Proton, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` if needed.
 
-Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.2**. Press **F8** from the main menu as a fallback.
+Do not enable Simple Multi Player, Multi-Knuckles or the old KnucklePreloader alongside version 6. If the menu is missing, check `BepInEx/LogOutput.log` for **WhiteKnukles Multiplayer 6.0.3**. Press **F8** from the main menu as a fallback.
 
 ## Save and resume
 

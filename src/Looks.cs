@@ -266,7 +266,7 @@ class ClimberView:MonoBehaviour{
  GameObject rig; Renderer[] original;Vector3 previous;float sample,phase,motion;float height=1.8f;
  readonly List<Mesh> owned=new List<Mesh>();
  Material ink;
- GUIStyle label;
+
  public void Init(ulong id,string nick,Component b,Component left,Component right,Component nametag){
   peer=id;nickname=nick??"";
   body=b!=null?b.transform:transform;
@@ -371,26 +371,73 @@ class ClimberView:MonoBehaviour{
    }
   }
  }
- readonly SpriteRenderer[] props=new SpriteRenderer[2];
+ readonly Transform[] props=new Transform[2];
  readonly int[] shownKind=new int[2];
- readonly float[] retryIcon=new float[2];
- void ShowProp(int i,int kind,Transform root,Vector3 end,Camera cam){
+ readonly float[] retryProp=new float[2];
+ // Copy only render geometry. Never instantiate a pickup, script or collider.
+ static bool CopyGeometry(Item_Object source,Transform grip){
+  var origin=source.transform;
+  var nodes=new Dictionary<Transform,Transform>();
+  Transform CopyNode(Transform src){
+   if(nodes.TryGetValue(src,out var node))return node;
+   node=new GameObject(src.name).transform;
+   node.gameObject.layer=grip.gameObject.layer;
+   node.SetParent(src==origin?grip:CopyNode(src.parent),false);
+   if(src!=origin){node.localPosition=src.localPosition;node.localRotation=src.localRotation;}
+   node.localScale=src.localScale;
+   return nodes[src]=node;
+  }
+  Bounds box=default;bool any=false;
+  foreach(var r in source.GetComponentsInChildren<Renderer>(true)){
+   if(!r.enabled)continue;
+   Mesh mesh=null;
+   if(r is MeshRenderer&&r.TryGetComponent<MeshFilter>(out var f))mesh=f.sharedMesh;
+   else if(r is SkinnedMeshRenderer skin)mesh=skin.sharedMesh;
+   if(mesh==null||mesh.vertexCount==0)continue;
+   var t=r.transform;
+   while(t!=origin&&t.gameObject.activeSelf)t=t.parent;
+   if(t!=origin)continue;
+   var dst=CopyNode(r.transform);
+   dst.gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;
+   dst.gameObject.AddComponent<MeshRenderer>().sharedMaterials=r.sharedMaterials;
+   var m=grip.worldToLocalMatrix*dst.localToWorldMatrix;
+   var bounds=mesh.bounds;
+   for(int k=0;k<8;k++){
+    var v=m.MultiplyPoint3x4(bounds.center+Vector3.Scale(bounds.extents,new Vector3((k&1)==0?-1:1,(k&2)==0?-1:1,(k&4)==0?-1:1)));
+    if(!any)box=new Bounds(v,Vector3.zero);else box.Encapsulate(v);
+    any=true;
+   }
+  }
+  float size=Mathf.Max(box.size.x,Mathf.Max(box.size.y,box.size.z));
+  if(!any||!(size>.0001f)||float.IsInfinity(size))return false;
+  nodes[origin].localPosition=-box.center;
+  grip.localScale=Vector3.one*(Mathf.Clamp(size,.18f,1.05f)/size);
+  return true;
+ }
+ void ShowProp(int i,int kind,Transform root,Vector3 end){
   var prop=props[i];
-  if(kind==0||cam==null){if(prop!=null)prop.enabled=false;shownKind[i]=0;return;}
+  if(shownKind[i]!=kind){
+   if(prop!=null){prop.gameObject.SetActive(false);Destroy(prop.gameObject);}
+   props[i]=prop=null;shownKind[i]=kind;retryProp[i]=0;
+  }
+  if(kind==0)return;
   if(prop==null){
-   var go=new GameObject("Held item");go.layer=body.gameObject.layer;
-   go.transform.SetParent(root,false);props[i]=prop=go.AddComponent<SpriteRenderer>();
+   if(Time.unscaledTime<retryProp[i])return;
+   retryProp[i]=Time.unscaledTime+2;
+   try{
+    var source=KnucklePanel.HeldSource(kind);if(source==null)return;
+    prop=new GameObject("Held model").transform;
+    prop.gameObject.layer=body.gameObject.layer;prop.SetParent(root,false);
+    prop.gameObject.SetActive(false);
+    if(!CopyGeometry(source,prop)){Destroy(prop.gameObject);return;}
+    prop.localRotation=Quaternion.Euler(-12,i==0?-12:12,0);
+    props[i]=prop;prop.gameObject.SetActive(true);
+   }catch(Exception e){
+    if(prop!=null)Destroy(prop.gameObject);
+    Debug.LogWarning("[Climber] Held model: "+e.Message);return;
+   }
   }
-  if(kind!=shownKind[i]||(prop.sprite==null&&Time.unscaledTime>=retryIcon[i])){
-   shownKind[i]=kind;retryIcon[i]=Time.unscaledTime+1;
-   prop.sprite=KnucklePanel.HeldIcon(kind);
-  }
-  prop.enabled=prop.sprite!=null;if(!prop.enabled)return;
-  var bounds=prop.sprite.bounds;
-  float factor=.32f/Mathf.Max(.001f,Mathf.Max(bounds.size.x,bounds.size.y));
-  prop.transform.rotation=cam.transform.rotation;
-  prop.transform.localScale=Vector3.one*factor;
-  prop.transform.position=root.TransformPoint(end+Vector3.up*.12f)-cam.transform.forward*.08f-prop.transform.TransformVector(bounds.center);
+  prop.localPosition=end;
  }
  void Bend(int i,Vector3 target){
   var u=upper[i];var l=lower[i];var w=wrist[i];
@@ -437,6 +484,7 @@ class ClimberView:MonoBehaviour{
   foreach(var m in mats)Destroy(m);mats.Clear();Array.Clear(upper,0,2);
   if(rig!=null){rig.SetActive(false);Destroy(rig);}
   foreach(var mesh in owned)Destroy(mesh);owned.Clear();
+  Array.Clear(props,0,2);Array.Clear(shownKind,0,2);
   Array.Clear(legs,0,2);Array.Clear(arms,0,4);Array.Clear(hands,0,2);
  }
  void OnDestroy(){Clear();if(ink!=null)Destroy(ink);}
@@ -456,6 +504,7 @@ class ClimberView:MonoBehaviour{
     legs[i]=Part("Boot",Shape.Leg());legs[i].localPosition=new Vector3(sign*.124f,-.176f,0);
     arms[i*2]=Part("Upper arm",Shape.Sleeve(Shape.Suit(model)));arms[i*2+1]=Part("Forearm",Shape.Sleeve(0x505664));
    }
+   if(peer!=0)continue;
    Mesh glove=null;
    try{if(parts.Length==3)glove=SpriteHand(parts[1+i],sign);}catch(Exception e){Debug.LogWarning("[Climber] Hand: "+e.Message);}
    hands[i]=Part("Hand",glove??Shape.Glove(sign));
@@ -474,7 +523,7 @@ class ClimberView:MonoBehaviour{
   if(Time.unscaledTime>=sample){
    sample=Time.unscaledTime+.8f;
    try{
-    string raw=peer==0?Looks.choice+"|"+Looks.Hand(0)+"|"+Looks.Hand(1):Looks.Read(peer);
+    string raw=peer==0?Looks.choice+"|"+Looks.Hand(0)+"|"+Looks.Hand(1):Looks.Read(peer).Split('|')[0];
     var stamp=raw+(KnucklePanel.Avatar(peer)!=null?"#ready":"");if(appearance!=stamp){Rebuild(raw);appearance=stamp;}
     if(peer!=0&&SteamClient.IsValid){string n=new Friend((SteamId)peer).Name;if(!string.IsNullOrWhiteSpace(n))nickname=n;}
    }catch(Exception e){Debug.LogWarning("[Climber] "+e.Message);sample+=4;}
@@ -505,7 +554,7 @@ class ClimberView:MonoBehaviour{
     end=new Vector3(sign*.36f,-.14f,.26f);
    }
    end=shoulder+Vector3.ClampMagnitude(end-shoulder,kind!=0?.74f:1.15f);
-   ShowProp(i,kind,root,end,cam);
+   ShowProp(i,kind,root,end);
    var mid=(shoulder+end)*.5f+new Vector3(sign*.11f,-.12f,-.085f)*Mathf.Clamp01(1-(end-shoulder).magnitude*.7f);
    Link(arms[2*i],shoulder,mid);Link(arms[2*i+1],mid,end);
    Bend(i,root.TransformPoint(end));
@@ -516,13 +565,7 @@ class ClimberView:MonoBehaviour{
   if(peer==0||!Looks.show||Event.current.type!=EventType.Repaint||rig==null||body==null||!body.gameObject.activeInHierarchy||string.IsNullOrEmpty(nickname))return;
   var cam=Camera.main;if(cam==null)return;
   var p=cam.WorldToScreenPoint(body.position+Vector3.up*(height*.55f+.06f));if(p.z<.15f||p.z>35)return;
-  if(label==null)label=new GUIStyle(GUI.skin.label){richText=false,wordWrap=false,alignment=TextAnchor.MiddleCenter,clipping=TextClipping.Clip,fontStyle=FontStyle.Bold};
-  label.fontSize=Mathf.Clamp((int)(Screen.height/53f),14,25);label.normal.textColor=Color.white;
-  var text=new GUIContent(nickname.Replace('\n',' ').Replace('\r',' '));var size=label.CalcSize(text);
-  float w=Mathf.Min(330,size.x+20),h=size.y+5;
-  Rect rect=new Rect(Mathf.Round(p.x-w/2),Mathf.Round(Screen.height-p.y-h),w,h);
-  var old=GUI.color;GUI.color=new Color(.055f,.05f,.08f,.89f);GUI.DrawTexture(rect,Texture2D.whiteTexture);
-  GUI.color=new Color(1,.32f,.16f);GUI.DrawTexture(new Rect(rect.x,rect.y,3,h),Texture2D.whiteTexture);
-  GUI.color=Color.white;GUI.Label(rect,text,label);GUI.color=old;
+  var panel=KnucklePanel.HudOwner;
+  if(panel!=null)panel.DrawPeerName(p,nickname);
  }
 }

@@ -72,7 +72,7 @@ public partial class KnucklePanel:MonoBehaviour{
  if(!ReadRun(data,leader,roomId,out var seed,out var iron,out var hard)){seen=syncText="";return false;}
  if(seen!=data){seen=data;seenAt=now;syncText="Syncing world…";return false;}
  if(now-seenAt<3)return false;
- if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6.0.2";return false;}
+ if(string.IsNullOrEmpty(lobby.GetData("wk_run6"))){syncText="Host needs version 6.0.3";return false;}
  syncText="Loading campaign…";
  if(LoadCampaign("GM_Campaign",seed,iron,hard))return true;
  if(syncText=="Loading campaign…")syncText="Campaign not found. Check your game version.";
@@ -288,7 +288,7 @@ public partial class KnucklePanel:MonoBehaviour{
     Text(x,443,320,26,"F8    Minimize lobby",16,dim);
    }
   }
-  Text(100,537,1000,34,status!=""?status:wardrobe?"Share mesh sends your model and colors to players in this run.":id==0?"Steam   /   All players need version 6.0.2":"Every guest must ready up before the campaign starts.",16,dim);
+  Text(100,537,1000,34,status!=""?status:wardrobe?"Share mesh sends your model and colors to players in this run.":id==0?"Steam   /   All players need version 6.0.3":"Every guest must ready up before the campaign starts.",16,dim);
   if(Btn(100,586,201,56,"Lobby",!wardrobe&&!invited?1:0))Tab(0);
   if(Btn(313,586,201,56,"Appearance",wardrobe?1:0))Tab(1);
   if(Btn(526,586,201,56,"Friends",invited?1:0,id!=0))Tab(2);
