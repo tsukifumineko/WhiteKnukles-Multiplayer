@@ -34,7 +34,7 @@ The importer samples the PNG at UV coordinates and stores vertex colors in a loc
 
 ## What syncs
 
-Players exchange body and hand positions, appearance and knockout state. The host tracks supported ammo stations and loot boxes. Recognized world items send pickup and drop events. Inventory contents remain personal. Simultaneous pickups, generated items and moving platforms can still diverge. Enemy targeting and rescue events are experimental. Enemy movement, damage and physics are not fully synchronized.
+Other players see the item sprite above each occupied palm when the game provides one. Players exchange body and hand positions, appearance and knockout state. The host tracks supported ammo stations and loot boxes. Recognized world items send pickup and drop events. Inventory contents remain personal. Simultaneous pickups, generated items and moving platforms can still diverge. Enemy targeting and rescue events are experimental. Enemy movement, damage and physics are not fully synchronized.
 
 ## Install on every PC
 

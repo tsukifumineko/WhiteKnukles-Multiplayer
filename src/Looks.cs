@@ -371,6 +371,27 @@ class ClimberView:MonoBehaviour{
    }
   }
  }
+ readonly SpriteRenderer[] props=new SpriteRenderer[2];
+ readonly int[] shownKind=new int[2];
+ readonly float[] retryIcon=new float[2];
+ void ShowProp(int i,int kind,Transform root,Vector3 end,Camera cam){
+  var prop=props[i];
+  if(kind==0||cam==null){if(prop!=null)prop.enabled=false;shownKind[i]=0;return;}
+  if(prop==null){
+   var go=new GameObject("Held item");go.layer=body.gameObject.layer;
+   go.transform.SetParent(root,false);props[i]=prop=go.AddComponent<SpriteRenderer>();
+  }
+  if(kind!=shownKind[i]||(prop.sprite==null&&Time.unscaledTime>=retryIcon[i])){
+   shownKind[i]=kind;retryIcon[i]=Time.unscaledTime+1;
+   prop.sprite=KnucklePanel.HeldIcon(kind);
+  }
+  prop.enabled=prop.sprite!=null;if(!prop.enabled)return;
+  var bounds=prop.sprite.bounds;
+  float factor=.32f/Mathf.Max(.001f,Mathf.Max(bounds.size.x,bounds.size.y));
+  prop.transform.rotation=cam.transform.rotation;
+  prop.transform.localScale=Vector3.one*factor;
+  prop.transform.position=root.TransformPoint(end+Vector3.up*.12f)-cam.transform.forward*.08f-prop.transform.TransformVector(bounds.center);
+ }
  void Bend(int i,Vector3 target){
   var u=upper[i];var l=lower[i];var w=wrist[i];
   if(u==null||l==null||w==null)return;
@@ -473,7 +494,18 @@ class ClimberView:MonoBehaviour{
    int sign=i*2-1;Vector3 shoulder=new Vector3(sign*.267f,.35f,0);
    if(legs[i]!=null)legs[i].localRotation=Quaternion.Euler(sign*Mathf.Sin(phase)*27*motion,0,sign*5);
    Vector3 end=anchors[i]!=null?root.InverseTransformPoint(anchors[i].position):Vector3.zero;
-   if(end.sqrMagnitude<.002f||end.sqrMagnitude>16)end=new Vector3(sign*.36f,-.13f,.24f);
+   int kind=KnucklePanel.HeldKind(peer,i);
+   if(end.sqrMagnitude<.002f||end.sqrMagnitude>16)end=new Vector3(sign*.36f,.04f,.28f);
+   // First-person hand transforms can be below the remote avatar's feet.
+   if(kind!=0){
+    end.x=sign*Mathf.Clamp(sign*end.x,.23f,.58f);
+    end.y=Mathf.Clamp(end.y,.12f,.54f);
+    end.z=Mathf.Clamp(end.z,.32f,.64f);
+   }else if(end.y<-.32f){
+    end=new Vector3(sign*.36f,-.14f,.26f);
+   }
+   end=shoulder+Vector3.ClampMagnitude(end-shoulder,kind!=0?.74f:1.15f);
+   ShowProp(i,kind,root,end,cam);
    var mid=(shoulder+end)*.5f+new Vector3(sign*.11f,-.12f,-.085f)*Mathf.Clamp01(1-(end-shoulder).magnitude*.7f);
    Link(arms[2*i],shoulder,mid);Link(arms[2*i+1],mid,end);
    Bend(i,root.TransformPoint(end));

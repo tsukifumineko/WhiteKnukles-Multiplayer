@@ -9,7 +9,7 @@ using Debug=UnityEngine.Debug;
 
 public partial class KnucklePanel {
  const int Channel=27361;
- const string Protocol="WhiteKnukles.6.0.2.r2";
+ const string Protocol="WhiteKnukles.6.0.2.r3";
  static Lobby live;
  int attempt;
  bool listening;
@@ -25,6 +25,7 @@ public partial class KnucklePanel {
   internal float last;
   internal uint seq;
   internal bool dead;
+  internal int leftKind,rightKind;
   internal Peer(ulong id){
    var obj=new GameObject("Co-op climber");body=obj.transform;
    left=new GameObject("Left").transform;right=new GameObject("Right").transform;
@@ -150,6 +151,11 @@ public partial class KnucklePanel {
    var hand=hands!=null&&i<hands.Length?hands[i]?.handModel:null;
    WriteVec(w,hand!=null&&(hand.position-t.position).sqrMagnitude<300?hand.position:t.TransformPoint(new Vector3(i==0?-.35f:.35f,0,.2f)));
   }
+  for(int i=0;i<2;i++){
+   var hands=player.hands;
+   var held=hands!=null&&i<hands.Length?hands[i]?.inventoryHand?.currentItem:null;
+   w.Write(string.IsNullOrEmpty(held?.prefabName)?0:Kind(held.prefabName));
+  }
   SendAll(stream.ToArray(),P2PSend.Unreliable);
  }
  static uint sequence;
@@ -205,13 +211,13 @@ public partial class KnucklePanel {
    ReplayBox(k);
    return;
   }
-  if(bytes[16]!=1||bytes.Length!=62)return;
+  if(bytes[16]!=1||bytes.Length!=70)return;
   uint seq=r.ReadUInt32();bool dead=r.ReadBoolean();var pos=ReadVec(r);float yaw=r.ReadSingle();var left=ReadVec(r);var right=ReadVec(r);
   if(!(pos.sqrMagnitude<1e14f&&Mathf.Abs(yaw)<=361&&(left-pos).sqrMagnitude<400&&(right-pos).sqrMagnitude<400))return;
   if(!peers.TryGetValue(sender,out var peer)||peer.body==null)peers[sender]=peer=new Peer(sender);
   else if(unchecked((int)(seq-peer.seq))<=0&&Time.unscaledTime-peer.last<4)return;
   peer.dead=dead;peer.seq=seq;peer.last=Time.unscaledTime;peer.target=pos;peer.rotation=Quaternion.Euler(0,yaw,0);
-  peer.l=left;peer.r=right;
+  peer.l=left;peer.r=right;peer.leftKind=r.ReadInt32();peer.rightKind=r.ReadInt32();
   peer.body.gameObject.SetActive(!dead);
   if((peer.body.position-pos).sqrMagnitude>9){peer.body.position=pos;peer.left.position=left;peer.right.position=right;}
  }
@@ -221,12 +227,26 @@ public partial class KnucklePanel {
  static readonly Dictionary<int,int> kinds=new Dictionary<int,int>();
  static readonly Dictionary<int,string> catalog=new Dictionary<int,string>();
  static readonly HashSet<int> pendingDrop=new HashSet<int>();
+ static readonly Dictionary<int,Sprite> icons=new Dictionary<int,Sprite>();
+ static bool indexedIcons;
+ internal static int HeldKind(ulong id,int side)=>peers.TryGetValue(id,out var p)?(side==0?p.leftKind:p.rightKind):0;
+ static void CacheIcon(Item item){
+  if(item?.normalSprite!=null&&!string.IsNullOrEmpty(item.prefabName))icons[Kind(item.prefabName)]=item.normalSprite;
+ }
+ internal static Sprite HeldIcon(int kind){
+  if(!icons.ContainsKey(kind)&&!indexedIcons){
+   indexedIcons=true;
+   foreach(var obj in Resources.FindObjectsOfTypeAll<Item_Object>())if(obj!=null)CacheIcon(obj.itemData);
+  }
+  icons.TryGetValue(kind,out var icon);return icon;
+ }
  static int Kind(string value){
   unchecked{int k=5381;foreach(char c in value)k=k*33+c;return k;}
  }
  static void BindItem(Item_Object obj,int key){
   if(items.TryGetValue(key,out var old)&&!ReferenceEquals(old,null)&&old!=obj)itemKeys.Remove(old);
   items[key]=obj;itemKeys[obj]=key;
+  CacheIcon(obj.itemData);
   var name=obj.itemData?.prefabName;
   if(string.IsNullOrEmpty(name))return;
   kinds[key]=Kind(name);catalog[kinds[key]]=name;
@@ -336,7 +356,7 @@ public partial class KnucklePanel {
  }
  static void ResetItems(){
   foreach(var k in hidden)if(items.TryGetValue(k,out var item)&&item!=null)item.gameObject.SetActive(true);
-  early.Clear();carried.Clear();kinds.Clear();catalog.Clear();pendingDrop.Clear();
+  icons.Clear();indexedIcons=false;early.Clear();carried.Clear();kinds.Clear();catalog.Clear();pendingDrop.Clear();
   drops.Clear();pendingBoxes.Clear();hidden.Clear();heldHere.Clear();ownersByItem.Clear();items.Clear();itemKeys.Clear();
  }
 }
