@@ -142,7 +142,7 @@ public partial class KnucklePanel {
  Hook(typeof(M_Level),"Initialize","LevelTrace");
  Hook(typeof(UT_RandomTransform),"Randomize","RandomStart","RandomEnd");
  hooks.Patch(AccessTools.Method(typeof(UT_SPT_Spawner),"Spawn",new[]{typeof(string)}),new HarmonyMethod(typeof(KnucklePanel),"RandomStart"),new HarmonyMethod(typeof(KnucklePanel),"RandomEnd"));
- RouteHooks();
+ RouteHooks();FlipHooks();
  WorldHooks();
  var obj=new GameObject("WK checkpoint");UnityEngine.Object.DontDestroyOnLoad(obj);obj.AddComponent<DiskHUD>();
  Debug.Log("[KnucklePanel] Coop 6.0.5 ready (route HUD, ready gate)");
